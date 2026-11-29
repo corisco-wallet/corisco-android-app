@@ -203,7 +203,8 @@ export type Request =
       receiverPublicKey: Uint8Array;
       threshold: number;
       numShares: number;
-    };
+    }
+  | { type: "GetDeviceInfo" };
 
 export function encodeRequest(req: Request): Uint8Array {
   const w = new PostcardWriter();
@@ -266,6 +267,9 @@ export function encodeRequest(req: Request): Uint8Array {
       w.writeVarintU32(req.threshold);
       w.writeVarintU32(req.numShares);
       break;
+    case "GetDeviceInfo":
+      w.writeVarintU32(10);
+      break;
   }
   return w.finish();
 }
@@ -298,7 +302,8 @@ export type Response =
   | { type: "Signature"; signature: Uint8Array }
   | { type: "Error"; message: string }
   | { type: "Shares"; shares: ShareWire[] }
-  | { type: "SubtractSplitAndEncrypt"; shares: ShareWire[]; secretCipher: Uint8Array };
+  | { type: "SubtractSplitAndEncrypt"; shares: ShareWire[]; secretCipher: Uint8Array }
+  | { type: "DeviceInfo"; modelId: number; modelName: string; firmwareVersion: string; protocolVersion: number };
 
 export function decodeResponse(bytes: Uint8Array): Response {
   const r = new PostcardReader(bytes);
@@ -326,6 +331,14 @@ export function decodeResponse(bytes: Uint8Array): Response {
       for (let i = 0; i < len; i++) shares.push(readShareWire(r));
       return { type: "SubtractSplitAndEncrypt", shares, secretCipher: r.readBytes() };
     }
+    case 7:
+      return {
+        type: "DeviceInfo",
+        modelId: r.readVarintU32(),
+        modelName: r.readString(),
+        firmwareVersion: r.readString(),
+        protocolVersion: r.readVarintU32(),
+      };
     default:
       throw new Error(`decodeResponse: unknown Response variant ${variant}`);
   }
