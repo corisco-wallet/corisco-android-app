@@ -95,6 +95,8 @@ export class PostcardReader {
     let result = 0;
     let shift = 0;
     while (true) {
+      // Without this, missing bytes would read as 0, a valid value (for LoginOutcome, "Approved").
+      if (this.remaining <= 0) throw new Error("decodeResponse: message is cut short");
       const byte = this.buf[this.pos++]!;
       result |= (byte & 0x7f) << shift;
       if ((byte & 0x80) === 0) break;
@@ -204,7 +206,8 @@ export type Request =
       threshold: number;
       numShares: number;
     }
-  | { type: "GetDeviceInfo" };
+  | { type: "GetDeviceInfo" }
+  | { type: "ConfirmLogin" };
 
 export function encodeRequest(req: Request): Uint8Array {
   const w = new PostcardWriter();
@@ -270,6 +273,9 @@ export function encodeRequest(req: Request): Uint8Array {
     case "GetDeviceInfo":
       w.writeVarintU32(10);
       break;
+    case "ConfirmLogin":
+      w.writeVarintU32(11);
+      break;
   }
   return w.finish();
 }
@@ -295,6 +301,16 @@ function readShareWire(r: PostcardReader): ShareWire {
   return { threshold, index, share, proofs };
 }
 
+const LOGIN_OUTCOMES = ["Approved", "Declined", "TimedOut"] as const;
+export type LoginOutcome = (typeof LOGIN_OUTCOMES)[number];
+
+function readLoginOutcome(r: PostcardReader): LoginOutcome {
+  const index = r.readVarintU32();
+  const outcome = LOGIN_OUTCOMES[index];
+  if (outcome === undefined) throw new Error(`decodeResponse: unknown LoginOutcome ${index}`);
+  return outcome;
+}
+
 export type Response =
   | { type: "Commit"; commitmentId: number; hiding: Uint8Array; binding: Uint8Array }
   | { type: "Sign"; signatureShare: Uint8Array }
@@ -303,7 +319,8 @@ export type Response =
   | { type: "Error"; message: string }
   | { type: "Shares"; shares: ShareWire[] }
   | { type: "SubtractSplitAndEncrypt"; shares: ShareWire[]; secretCipher: Uint8Array }
-  | { type: "DeviceInfo"; modelId: number; modelName: string; firmwareVersion: string; protocolVersion: number };
+  | { type: "DeviceInfo"; modelId: number; modelName: string; firmwareVersion: string; protocolVersion: number }
+  | { type: "LoginResult"; outcome: LoginOutcome };
 
 export function decodeResponse(bytes: Uint8Array): Response {
   const r = new PostcardReader(bytes);
@@ -339,6 +356,8 @@ export function decodeResponse(bytes: Uint8Array): Response {
         firmwareVersion: r.readString(),
         protocolVersion: r.readVarintU32(),
       };
+    case 8:
+      return { type: "LoginResult", outcome: readLoginOutcome(r) };
     default:
       throw new Error(`decodeResponse: unknown Response variant ${variant}`);
   }
