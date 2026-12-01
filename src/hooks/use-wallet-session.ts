@@ -8,6 +8,7 @@ import { findDeviceByPubkey, markConnected, saveDevice, type SavedDevice } from 
 import { bytesToHex } from "../hex";
 import { ensureUsername, formatAddress } from "../lightning-address";
 import { lightningAddressStore } from "../lightning-address-store";
+import { LoginRefusedError, confirmLogin, loginRefusedAlert } from "../login";
 import { LIGHTNING_ADDRESS, SPARK_NETWORK } from "../network";
 import type { PendingNewDevice } from "./use-saved-devices";
 import { useWalletMaintenance } from "./use-wallet-maintenance";
@@ -108,6 +109,8 @@ export function useWalletSession({
           return;
         }
 
+        await confirmLogin(conn, info, () => setSyncLabel("Confirm the login on your device"));
+
         const signer = new BleHardwareSigner(conn);
         if (expected) {
           setSyncLabel("Verifying wallet...");
@@ -190,7 +193,12 @@ export function useWalletSession({
         void claimInBackground(w, signer);
         void loadLightningAddress(pubkey, signer);
       } catch (err) {
-        setInitError(String(err));
+        if (err instanceof LoginRefusedError) {
+          const { title, message } = loginRefusedAlert(err.refusal);
+          showAlert(title, message);
+        } else {
+          setInitError(String(err));
+        }
         // No wallet owns this connection, so don't leave the BLE link open.
         if (connRef.current !== conn) await conn.disconnect().catch(() => {});
       } finally {
