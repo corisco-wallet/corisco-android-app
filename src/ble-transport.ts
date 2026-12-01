@@ -13,6 +13,7 @@
 
 import { PermissionsAndroid, Platform } from "react-native";
 import { BleManager, type Device, type Subscription } from "react-native-ble-plx";
+import { DeviceError } from "./device-error";
 import { decodeResponse, encodeRequest, type Request, type Response } from "./postcard";
 import { REQUEST_CHARACTERISTIC_UUID, RESPONSE_CHARACTERISTIC_UUID, SERVICE_UUID } from "./ble-uuids";
 import { SIGNER_NAME_PREFIX, isSignerName } from "./signer-name";
@@ -304,7 +305,7 @@ export class BleSignerConnection {
 
     const response = await responsePromise;
     if (response.type === "Error") {
-      throw new Error(`device error: ${response.message}`);
+      throw new DeviceError(response.message);
     }
     return response;
   }

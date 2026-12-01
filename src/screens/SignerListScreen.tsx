@@ -6,6 +6,7 @@
 
 import { FlatList, Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { showAlert } from "../components/AppAlert";
+import { LEGACY_DEVICE_INFO, formatModelName } from "../device-info";
 import { colors, radii, spacing } from "../theme";
 import type { SavedDevice } from "../device-store";
 
@@ -49,6 +50,7 @@ export function SignerListScreen({
           >
             <View style={styles.rowText}>
               <Text style={styles.rowName}>{item.name}</Text>
+              <Text style={styles.rowDevice}>{formatModelName(item.deviceInfo ?? LEGACY_DEVICE_INFO)}</Text>
               <Text style={styles.rowPubkey}>{shortPubkey(item.identityPubkey)}</Text>
             </View>
           </TouchableOpacity>
@@ -110,6 +112,11 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 16,
     fontWeight: "600",
+  },
+  rowDevice: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    marginTop: 2,
   },
   rowPubkey: {
     color: colors.textMuted,

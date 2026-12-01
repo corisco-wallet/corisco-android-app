@@ -5,20 +5,27 @@
 
 import { ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from "react-native";
 import { showAlert } from "../components/AppAlert";
+import { isUpdateAvailable, type DeviceInfo } from "../device-info";
 import { colors, radii, spacing } from "../theme";
 import { CURRENCIES, TRANSACTION_COUNT_OPTIONS, type BalanceUnit, type Settings } from "../settings-store";
 
 export function SettingsScreen({
   settings,
+  deviceInfo,
   onChange,
+  onAbout,
   onDisconnect,
   onBack,
 }: {
   settings: Settings;
+  deviceInfo: DeviceInfo | null;
   onChange: (patch: Partial<Settings>) => void;
+  onAbout: () => void;
   onDisconnect: () => void;
   onBack: () => void;
 }) {
+  const updateAvailable = deviceInfo !== null && isUpdateAvailable(deviceInfo);
+
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <TouchableOpacity onPress={onBack} style={styles.backButton}>
@@ -91,6 +98,16 @@ export function SettingsScreen({
           </TouchableOpacity>
         ))}
       </View>
+
+      <TouchableOpacity style={styles.row} onPress={onAbout} accessibilityRole="button">
+        <View style={styles.rowText}>
+          <Text style={styles.rowTitle}>About</Text>
+          <Text style={[styles.rowHint, updateAvailable && styles.updateHint]}>
+            {updateAvailable ? "Firmware update available" : "App and hardware device details"}
+          </Text>
+        </View>
+        <Text style={styles.aboutChevron}>{"›"}</Text>
+      </TouchableOpacity>
 
       <View style={styles.divider} />
 
@@ -211,6 +228,13 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 12,
     marginTop: 2,
+  },
+  aboutChevron: {
+    color: colors.textMuted,
+    fontSize: 18,
+  },
+  updateHint: {
+    color: colors.accent,
   },
   divider: {
     height: 1,

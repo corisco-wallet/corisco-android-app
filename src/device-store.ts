@@ -6,6 +6,7 @@
 // never has in the first place (see ble-hardware-signer.ts's doc comment).
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { DeviceInfo } from "./device-info";
 
 const STORAGE_KEY = "corisco.savedDevices";
 
@@ -19,6 +20,8 @@ export type SavedDevice = {
   name: string;
   identityPubkey: string;
   lastConnected: number;
+  /** As of the last connect, for display only. Missing on entries saved by older app versions. */
+  deviceInfo?: DeviceInfo;
 };
 
 async function readAll(): Promise<SavedDevice[]> {
@@ -62,11 +65,12 @@ export async function saveDevice(device: SavedDevice): Promise<void> {
   await writeAll(next);
 }
 
-export async function touchLastConnected(id: string): Promise<void> {
+export async function markConnected(id: string, deviceInfo: DeviceInfo): Promise<void> {
   const devices = await readAll();
   const found = devices.find((d) => d.id === id);
   if (!found) return;
   found.lastConnected = Date.now();
+  found.deviceInfo = deviceInfo;
   await writeAll(devices);
 }
 

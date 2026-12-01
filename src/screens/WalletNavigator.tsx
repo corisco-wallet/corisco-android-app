@@ -4,20 +4,23 @@ import { StatusBar } from "expo-status-bar";
 import type { SparkWallet as SparkWalletType } from "@buildonspark/spark-sdk";
 import type { WalletTransfer } from "@buildonspark/spark-sdk/types";
 import type { BleHardwareSigner } from "../ble-hardware-signer";
+import type { DeviceInfo } from "../device-info";
 import type { Settings } from "../settings-store";
 import { colors } from "../theme";
+import { AboutScreen } from "./AboutScreen";
 import { HomeScreen } from "./HomeScreen";
 import { ReceiveScreen } from "./ReceiveScreen";
 import { SendScreen } from "./SendScreen";
 import { SettingsScreen } from "./SettingsScreen";
 import { TransactionDetailScreen } from "./TransactionDetailScreen";
 
-type Screen = "home" | "receive" | "send" | "settings" | "transaction";
+type Screen = "home" | "receive" | "send" | "settings" | "about" | "transaction";
 
 type Props = {
   wallet: SparkWalletType;
   signer: BleHardwareSigner;
   identityPubkey: string | null;
+  deviceInfo: DeviceInfo | null;
   lightningAddress: string | null;
   lightningAddressFailed: boolean;
   onRetryLightningAddress: () => void;
@@ -92,11 +95,14 @@ export function WalletNavigator(props: Props) {
       {screen === "settings" && (
         <SettingsScreen
           settings={settings}
+          deviceInfo={props.deviceInfo}
           onChange={props.onSettingsChange}
+          onAbout={() => setScreen("about")}
           onDisconnect={props.onDisconnect}
           onBack={goHome}
         />
       )}
+      {screen === "about" && <AboutScreen deviceInfo={props.deviceInfo} onBack={() => setScreen("settings")} />}
       {screen === "transaction" && selectedTransfer && (
         <TransactionDetailScreen transfer={selectedTransfer} settings={settings} btcPrice={btcPrice} onBack={goHome} />
       )}

@@ -103,6 +103,7 @@ export default function App() {
       // Non-null: set together with `wallet` in connectAndInit.
       signer={session.signerRef.current!}
       identityPubkey={session.identityPubkey}
+      deviceInfo={session.deviceInfo}
       lightningAddress={session.lightningAddress}
       lightningAddressFailed={session.lightningAddressFailed}
       onRetryLightningAddress={session.retryLightningAddress}
