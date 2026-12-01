@@ -3,7 +3,8 @@ import { SparkWallet, type SparkWallet as SparkWalletType } from "@buildonspark/
 import { BleHardwareSigner } from "../ble-hardware-signer";
 import { BleSignerConnection } from "../ble-transport";
 import { showAlert } from "../components/AppAlert";
-import { findDeviceByPubkey, saveDevice, touchLastConnected, type SavedDevice } from "../device-store";
+import { isProtocolSupported, readDeviceInfo, type DeviceInfo } from "../device-info";
+import { findDeviceByPubkey, markConnected, saveDevice, type SavedDevice } from "../device-store";
 import { bytesToHex } from "../hex";
 import { ensureUsername, formatAddress } from "../lightning-address";
 import { lightningAddressStore } from "../lightning-address-store";
@@ -34,6 +35,7 @@ export function useWalletSession({
 }: Options) {
   const [wallet, setWallet] = useState<SparkWalletType | null>(null);
   const [identityPubkey, setIdentityPubkey] = useState<string | null>(null);
+  const [deviceInfo, setDeviceInfo] = useState<DeviceInfo | null>(null);
   const [lightningAddress, setLightningAddress] = useState<string | null>(null);
   const [lightningAddressFailed, setLightningAddressFailed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -99,6 +101,13 @@ export function useWalletSession({
         const { deviceId, deviceName } = await conn.connect(setSyncLabel, targetDeviceId);
         setSyncProgress(15);
 
+        const info = await readDeviceInfo(conn);
+        if (!isProtocolSupported(info)) {
+          await conn.disconnect().catch(() => {});
+          setInitError("This device's firmware is newer than this app supports. Update the app to use this device.");
+          return;
+        }
+
         const signer = new BleHardwareSigner(conn);
         if (expected) {
           setSyncLabel("Verifying wallet...");
@@ -132,6 +141,7 @@ export function useWalletSession({
           },
         });
         setWallet(w);
+        setDeviceInfo(info);
         walletRef.current = w;
         signerRef.current = signer;
         connRef.current = conn;
@@ -153,15 +163,21 @@ export function useWalletSession({
         setSyncProgress(60);
 
         if (savedDevices.some((d) => d.id === deviceId)) {
-          await touchLastConnected(deviceId);
+          await markConnected(deviceId, info);
+          await reloadSavedDevices();
         } else {
           // BLE ids rotate; the identity pubkey is what identifies a wallet, so avoid saving it twice.
           const existing = await findDeviceByPubkey(pubkey);
           if (existing) {
-            await saveDevice({ ...existing, id: deviceId, lastConnected: Date.now() });
+            await saveDevice({ ...existing, id: deviceId, lastConnected: Date.now(), deviceInfo: info });
             await reloadSavedDevices();
           } else {
-            setPendingNewDevice({ deviceId, defaultName: deviceName ?? "Spark Signer", identityPubkey: pubkey });
+            setPendingNewDevice({
+              deviceId,
+              defaultName: deviceName ?? "Spark Signer",
+              identityPubkey: pubkey,
+              deviceInfo: info,
+            });
           }
         }
 
@@ -215,6 +231,7 @@ export function useWalletSession({
     signerRef.current = null;
     setWallet(null);
     setIdentityPubkey(null);
+    setDeviceInfo(null);
     setLightningAddress(null);
     setLightningAddressFailed(false);
     resetMaintenance();
@@ -228,6 +245,7 @@ export function useWalletSession({
     wallet,
     signerRef,
     identityPubkey,
+    deviceInfo,
     lightningAddress,
     lightningAddressFailed,
     retryLightningAddress,

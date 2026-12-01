@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import type { DeviceInfo } from "../device-info";
 import { listSavedDevices, removeDevice, saveDevice, type SavedDevice } from "../device-store";
 
 export type PendingNewDevice = {
   deviceId: string;
   defaultName: string;
   identityPubkey: string;
+  deviceInfo: DeviceInfo;
 };
 
 // `pendingNewDevice` gates the one-time "name this signer" screen after a first-ever pairing.
@@ -40,6 +42,7 @@ export function useSavedDevices() {
         name,
         identityPubkey: pendingNewDevice.identityPubkey,
         lastConnected: Date.now(),
+        deviceInfo: pendingNewDevice.deviceInfo,
       });
       setPendingNewDevice(null);
       await reloadSavedDevices();
