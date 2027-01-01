@@ -1,10 +1,12 @@
 import { decode as decodeBolt11 } from "light-bolt11-decoder";
 import type { SparkWallet } from "@buildonspark/spark-sdk";
-import type { BleHardwareSigner } from "./ble-hardware-signer";
+import { PaymentDeclinedError, type BleHardwareSigner } from "./ble-hardware-signer";
 import { btcToSats } from "./price";
 
 const FEE_MARGIN_SATS = 10;
 const FALLBACK_MAX_FEE_SATS = 100;
+/** With blind signing on the device answers at once, so a prompt shown sooner would only flash. */
+const PROMPT_DELAY_MS = 500;
 
 /** Head+tail truncation for the device's small confirm screen. Uses the invoice, not its bolt11
  * description: that is arbitrary payee-chosen text and could be written to look like something else. */
@@ -17,6 +19,18 @@ export function decodeInvoiceAmountSats(invoice: string): bigint | null {
   const { sections } = decodeBolt11(invoice);
   for (const section of sections) {
     if (section.name === "amount") return (BigInt(section.value) + 999n) / 1000n;
+  }
+  return null;
+}
+
+/** The letters the device shows for an invoice: the start of its payment hash, which can't be copied
+ * onto another payee's invoice the way its first and last letters can. */
+export function invoicePaymentCode(invoice: string): string | null {
+  const { sections } = decodeBolt11(invoice);
+  for (const section of sections) {
+    if (section.name !== "payment_hash") continue;
+    const letters = section.letters.toLowerCase();
+    return [letters.slice(0, 3), letters.slice(3, 7), letters.slice(7, 11), letters.slice(11, 15)].join(" ");
   }
   return null;
 }
@@ -63,14 +77,44 @@ export function buildPayParams({
   };
 }
 
-/** Every Sign the payment triggers is confirmed on the device, so this must never use withoutSpendConfirmation. */
-export function payInvoice(
+/** What the device shows while it waits for the user to approve a payment. */
+export type PaymentPrompt = { amountSats: bigint; maxFeeSats: bigint; paymentCode: string | null };
+
+/**
+ * The device approves the whole payment up front or, if it can't, every Sign on its own, so this
+ * must never use withoutSpendConfirmation. `onPrompt` gets null once the user has answered.
+ */
+export async function payInvoice(
   wallet: SparkWallet,
   signer: BleHardwareSigner,
   params: Parameters<typeof buildPayParams>[0],
+  onPrompt: (prompt: PaymentPrompt | null) => void = () => {},
 ) {
-  return signer.withSpendContext(
-    { amountSats: params.amountSats, destination: shortInvoice(params.invoice) },
-    () => wallet.payLightningInvoice(buildPayParams(params)),
+  const { invoice, invoiceAmountSats, amountSats } = params;
+  const payParams = buildPayParams(params);
+  const maxFeeSats = BigInt(payParams.maxFeeSats);
+
+  const promptTimer = setTimeout(
+    () => onPrompt({ amountSats, maxFeeSats, paymentCode: invoicePaymentCode(invoice) }),
+    PROMPT_DELAY_MS,
   );
+  let approved: boolean;
+  try {
+    approved = await signer.approvePayment({
+      invoice,
+      amountSats: invoiceAmountSats === null ? amountSats : undefined,
+      maxFeeSats,
+    });
+  } finally {
+    clearTimeout(promptTimer);
+    onPrompt(null);
+  }
+
+  return signer.withSpendContext({ amountSats, destination: shortInvoice(invoice), approved }, () =>
+    wallet.payLightningInvoice(payParams),
+  );
+}
+
+export function paymentErrorMessage(err: unknown): string {
+  return err instanceof PaymentDeclinedError ? "You declined it on your device. Nothing was sent." : String(err);
 }

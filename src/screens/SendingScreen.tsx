@@ -9,7 +9,7 @@
 // A continuously-spinning partial ring is the honest equivalent: "working,
 // no known ETA," not "72% done."
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Animated, Easing, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { colors, spacing } from "../theme";
@@ -22,7 +22,7 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 // complete" (there's no percent label at all, unlike SyncingScreen).
 const ARC_FRACTION = 0.3;
 
-export function SendingScreen({ label }: { label: string }) {
+export function SendingScreen({ label, children }: { label: string; children?: ReactNode }) {
   const rotation = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -58,6 +58,7 @@ export function SendingScreen({ label }: { label: string }) {
         </Svg>
       </Animated.View>
       <Text style={styles.label}>{label}</Text>
+      {children}
     </View>
   );
 }

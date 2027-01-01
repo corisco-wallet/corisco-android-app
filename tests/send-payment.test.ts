@@ -1,13 +1,19 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { bech32 } from "@scure/base";
 import type { SparkWallet } from "@buildonspark/spark-sdk";
-import type { BleHardwareSigner } from "../src/ble-hardware-signer";
+
+vi.mock("react-native", () => ({ PermissionsAndroid: {}, Platform: { OS: "android" } }));
+vi.mock("react-native-ble-plx", () => ({ BleManager: class {} }));
+
+import { PaymentDeclinedError, type BleHardwareSigner } from "../src/ble-hardware-signer";
 import {
   buildPayParams,
   decodeInvoiceAmountSats,
+  invoicePaymentCode,
   isInsufficientFunds,
   parseManualAmountSats,
   payInvoice,
+  paymentErrorMessage,
   shortInvoice,
 } from "../src/send-payment";
 
@@ -122,61 +128,119 @@ describe("buildPayParams", () => {
   });
 });
 
+describe("invoicePaymentCode", () => {
+  it("is the start of the payment hash, as the device shows it", () => {
+    expect(invoicePaymentCode(INVOICE_250K_SATS)).toBe("pp5 qqqs yqcy q5rq");
+  });
+});
+
 describe("payInvoice", () => {
-  it("pays inside the spend context with the amount and shortened destination", async () => {
+  const fixed = { invoice: INVOICE_250K_SATS, invoiceAmountSats: 250_000n, amountSats: 250_000n, feeEstimateSats: 3n };
+
+  function setup({ approved = true }: { approved?: boolean } = {}) {
     const events: string[] = [];
-    const withSpendContext = vi.fn(async (ctx: unknown, fn: () => Promise<unknown>) => {
-      events.push("enter");
-      const result = await fn();
-      events.push("exit");
-      return result;
-    });
-    const payLightningInvoice = vi.fn(async () => {
-      events.push("pay");
-      return { id: "payment" };
-    });
-    const signer = { withSpendContext } as unknown as BleHardwareSigner;
-    const wallet = { payLightningInvoice } as unknown as SparkWallet;
+    const signer = {
+      approvePayment: vi.fn(async (_request: unknown) => {
+        events.push("approve");
+        return approved;
+      }),
+      withSpendContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => {
+        events.push("enter");
+        const result = await fn();
+        events.push("exit");
+        return result;
+      }),
+      withoutSpendConfirmation: vi.fn(),
+    };
+    const wallet = {
+      payLightningInvoice: vi.fn(async (_params: unknown) => {
+        events.push("pay");
+        return { id: "payment" };
+      }),
+    };
+    const pay = (params: Parameters<typeof payInvoice>[2] = fixed, onPrompt?: Parameters<typeof payInvoice>[3]) =>
+      payInvoice(wallet as unknown as SparkWallet, signer as unknown as BleHardwareSigner, params, onPrompt);
+    return { events, signer, wallet, pay };
+  }
 
-    await payInvoice(wallet, signer, {
-      invoice: INVOICE_250K_SATS,
-      invoiceAmountSats: 250_000n,
-      amountSats: 250_000n,
-      feeEstimateSats: 3n,
-    });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
-    expect(events).toEqual(["enter", "pay", "exit"]);
-    expect(withSpendContext.mock.calls[0][0]).toEqual({
+  it("asks for approval, then pays inside the spend context", async () => {
+    const { events, signer, wallet, pay } = setup();
+    await pay();
+
+    expect(events).toEqual(["approve", "enter", "pay", "exit"]);
+    expect(signer.approvePayment).toHaveBeenCalledWith({ invoice: INVOICE_250K_SATS, amountSats: undefined, maxFeeSats: 13n });
+    expect(signer.withSpendContext.mock.calls[0]![0]).toEqual({
       amountSats: 250_000n,
       destination: shortInvoice(INVOICE_250K_SATS),
+      approved: true,
     });
-    expect(payLightningInvoice).toHaveBeenCalledWith({ invoice: INVOICE_250K_SATS, maxFeeSats: 13, preferSpark: false });
+    expect(wallet.payLightningInvoice).toHaveBeenCalledWith({ invoice: INVOICE_250K_SATS, maxFeeSats: 13, preferSpark: false });
+  });
+
+  it("has the device approve the same amount and fee limit it pays with", async () => {
+    const { signer, wallet, pay } = setup();
+    await pay({ invoice: INVOICE_NO_AMOUNT, invoiceAmountSats: null, amountSats: 10n, feeEstimateSats: null });
+
+    expect(signer.approvePayment).toHaveBeenCalledWith({ invoice: INVOICE_NO_AMOUNT, amountSats: 10n, maxFeeSats: 100n });
+    expect(wallet.payLightningInvoice).toHaveBeenCalledWith({
+      invoice: INVOICE_NO_AMOUNT,
+      amountSatsToSend: 10,
+      maxFeeSats: 100,
+      preferSpark: false,
+    });
+  });
+
+  it("pays with a prompt per signature when the device can't approve the whole payment", async () => {
+    const { events, signer, pay } = setup({ approved: false });
+    await pay();
+    expect(events).toEqual(["approve", "enter", "pay", "exit"]);
+    expect(signer.withSpendContext.mock.calls[0]![0]).toMatchObject({ approved: false });
+  });
+
+  it("pays nothing when the payment is declined", async () => {
+    const { signer, wallet, pay } = setup();
+    signer.approvePayment.mockRejectedValue(new PaymentDeclinedError());
+    const error = await pay().catch((err) => err);
+    expect(wallet.payLightningInvoice).not.toHaveBeenCalled();
+    expect(paymentErrorMessage(error)).toBe("You declined it on your device. Nothing was sent.");
+  });
+
+  it("describes the prompt only while the device waits for an answer", async () => {
+    vi.useFakeTimers();
+    const { signer, pay } = setup();
+    let answer = (_approved: boolean) => {};
+    signer.approvePayment.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const prompts: unknown[] = [];
+    const paid = pay(fixed, (prompt) => prompts.push(prompt));
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(prompts).toEqual([{ amountSats: 250_000n, maxFeeSats: 13n, paymentCode: "pp5 qqqs yqcy q5rq" }]);
+    answer(true);
+    await paid;
+    expect(prompts.at(-1)).toBeNull();
+  });
+
+  it("shows no prompt when the device answers at once", async () => {
+    vi.useFakeTimers();
+    const prompts: unknown[] = [];
+    await setup().pay(fixed, (prompt) => prompts.push(prompt));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(prompts).toEqual([null]);
   });
 
   it("never uses the confirmation-free wrapper", async () => {
-    const withoutSpendConfirmation = vi.fn();
-    const signer = {
-      withSpendContext: (_ctx: unknown, fn: () => Promise<unknown>) => fn(),
-      withoutSpendConfirmation,
-    } as unknown as BleHardwareSigner;
-    const wallet = { payLightningInvoice: vi.fn(async () => ({})) } as unknown as SparkWallet;
-
-    await payInvoice(wallet, signer, {
-      invoice: "lnbcrt1x",
-      invoiceAmountSats: null,
-      amountSats: 10n,
-      feeEstimateSats: null,
-    });
-
-    expect(withoutSpendConfirmation).not.toHaveBeenCalled();
+    const { signer, pay } = setup({ approved: false });
+    await pay();
+    expect(signer.withoutSpendConfirmation).not.toHaveBeenCalled();
   });
 
   it("propagates a payment failure", async () => {
-    const signer = { withSpendContext: (_ctx: unknown, fn: () => Promise<unknown>) => fn() } as unknown as BleHardwareSigner;
-    const wallet = { payLightningInvoice: vi.fn().mockRejectedValue(new Error("no route")) } as unknown as SparkWallet;
-
-    await expect(
-      payInvoice(wallet, signer, { invoice: "lnbcrt1x", invoiceAmountSats: null, amountSats: 10n, feeEstimateSats: null }),
-    ).rejects.toThrow("no route");
+    const { wallet, pay } = setup();
+    wallet.payLightningInvoice.mockRejectedValue(new Error("no route"));
+    await expect(pay()).rejects.toThrow("no route");
   });
 });

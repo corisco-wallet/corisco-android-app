@@ -1,15 +1,17 @@
 import { useCallback, useRef, useState } from "react";
-import { SparkWallet, type SparkWallet as SparkWalletType } from "@buildonspark/spark-sdk";
+import type { SparkWallet as SparkWalletType } from "@buildonspark/spark-sdk";
 import { BleHardwareSigner } from "../ble-hardware-signer";
 import { BleSignerConnection } from "../ble-transport";
 import { showAlert } from "../components/AppAlert";
 import { isProtocolSupported, readDeviceInfo, type DeviceInfo } from "../device-info";
 import { findDeviceByPubkey, markConnected, saveDevice, type SavedDevice } from "../device-store";
+import { HardwareSparkWallet } from "../hardware-spark-wallet";
 import { bytesToHex } from "../hex";
 import { ensureUsername, formatAddress } from "../lightning-address";
 import { lightningAddressStore } from "../lightning-address-store";
 import { LoginRefusedError, confirmLogin, loginRefusedAlert } from "../login";
 import { LIGHTNING_ADDRESS, SPARK_NETWORK } from "../network";
+import { supportsPaymentApproval } from "../payment-approval";
 import type { PendingNewDevice } from "./use-saved-devices";
 import { useWalletMaintenance } from "./use-wallet-maintenance";
 
@@ -111,7 +113,7 @@ export function useWalletSession({
 
         await confirmLogin(conn, info, () => setSyncLabel("Confirm the login on your device"));
 
-        const signer = new BleHardwareSigner(conn);
+        const signer = new BleHardwareSigner(conn, await supportsPaymentApproval(conn));
         if (expected) {
           setSyncLabel("Verifying wallet...");
           const devicePubkey = bytesToHex(await signer.getIdentityPublicKey());
@@ -136,7 +138,7 @@ export function useWalletSession({
 
         setSyncProgress(25);
         setSyncLabel("Starting wallet...");
-        const { wallet: w } = await SparkWallet.initialize({
+        const { wallet: w } = await HardwareSparkWallet.initialize({
           signer,
           options: {
             network: SPARK_NETWORK,
