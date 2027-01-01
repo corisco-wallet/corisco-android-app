@@ -12,11 +12,11 @@ export function shortInvoice(invoice: string): string {
   return invoice.length <= 22 ? invoice : `${invoice.slice(0, 12)}…${invoice.slice(-8)}`;
 }
 
-/** null means a 0-amount/any-amount invoice. Throws if the text isn't a bolt11 invoice. */
+/** Rounded up, as the SDK and the device do. null means a 0-amount/any-amount invoice. Throws if the text isn't a bolt11 invoice. */
 export function decodeInvoiceAmountSats(invoice: string): bigint | null {
   const { sections } = decodeBolt11(invoice);
   for (const section of sections) {
-    if (section.name === "amount") return BigInt(section.value) / 1000n;
+    if (section.name === "amount") return (BigInt(section.value) + 999n) / 1000n;
   }
   return null;
 }

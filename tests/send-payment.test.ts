@@ -15,15 +15,20 @@ import {
 const INVOICE_250K_SATS =
   "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh";
 
-// Same invoice re-encoded without its amount (the decoder doesn't check the signature).
-const INVOICE_NO_AMOUNT = (() => {
+// The decoder doesn't check the signature, so the same invoice can be re-encoded with another amount.
+function withAmount(prefix: string) {
   const { words } = bech32.decode(INVOICE_250K_SATS as `${string}1${string}`, 2000);
-  return bech32.encode("lnbc", words, 2000);
-})();
+  return bech32.encode(prefix, words, 2000);
+}
+const INVOICE_NO_AMOUNT = withAmount("lnbc");
 
 describe("decodeInvoiceAmountSats", () => {
   it("reads the fixed amount in sats", () => {
     expect(decodeInvoiceAmountSats(INVOICE_250K_SATS)).toBe(250_000n);
+  });
+
+  it("rounds a part of a sat up", () => {
+    expect(decodeInvoiceAmountSats(withAmount("lnbc25005n"))).toBe(2_501n);
   });
 
   it("returns null for an any-amount invoice", () => {
