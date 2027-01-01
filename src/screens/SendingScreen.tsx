@@ -11,6 +11,7 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { Animated, Easing, StyleSheet, Text, View } from "react-native";
+import { useKeepAwake } from "expo-keep-awake";
 import Svg, { Circle } from "react-native-svg";
 import { colors, spacing } from "../theme";
 
@@ -23,6 +24,8 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 const ARC_FRACTION = 0.3;
 
 export function SendingScreen({ label, children }: { label: string; children?: ReactNode }) {
+  // Once the phone locks, Android may pause the app partway through the signatures.
+  useKeepAwake();
   const rotation = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {

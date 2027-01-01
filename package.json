@@ -11,6 +11,7 @@
     "expo-camera": "~57.0.4",
     "expo-clipboard": "~57.0.1",
     "expo-dev-client": "~57.0.14",
+    "expo-keep-awake": "~57.0.2",
     "expo-status-bar": "~57.0.1",
     "light-bolt11-decoder": "3.2.0",
     "react": "19.2.3",
