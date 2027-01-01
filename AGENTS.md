@@ -13,7 +13,8 @@ key material** -- only public keys and signature shares.
 ## Layout
 
 - `App.tsx` -- app root, connect/claim flow (see its top doc comment).
-- `src/ble-hardware-signer.ts` -- `BleHardwareSigner`, implements the SDK's `SparkSigner` by asking the device over BLE; includes `withSpendContext` / `withoutSpendConfirmation`. No local-key fallback.
+- `src/ble-hardware-signer.ts` -- `BleHardwareSigner`, implements the SDK's `SparkSigner` by asking the device over BLE; includes `approvePayment` / `withSpendContext` / `withoutSpendConfirmation`. No local-key fallback.
+- `src/payment-approval.ts`, `src/signing-transactions.ts`, `src/hardware-spark-wallet.ts` -- one confirmation per payment: detect it on the device, and give the device the transactions and senders it checks. Firmware without it gets the older per-signature flow.
 - `src/ble-transport.ts`, `src/ble-uuids.ts`, `src/postcard.ts` -- BLE connection and **hand-written mirrors** of the firmware's `corisco-protocol`.
 - `src/screens/`, `src/components/` -- UI. `src/*-store.ts`, `settings`, `network.ts`, `price.ts`, `theme.ts` -- state/config.
 - `tests/contract.test.ts` -- checks `postcard.ts` and UUIDs against the pinned firmware release's `vectors.json`.
