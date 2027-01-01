@@ -35,11 +35,12 @@ const camel = (s: string) => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperC
 
 // serde JSON -> the app's types. Rust `Vec<u8>` is a JSON number array, a
 // unit enum variant is a bare string, a data variant is `{Name: {...}}`,
-// and `None` is null. `amount_sats` is a u64, which the app models as bigint.
-const LISTS_OF_OBJECTS = new Set(["statechain_commitments", "shares", "proofs"]);
+// and `None` is null. The app models a u64 as bigint.
+const LISTS_OF_OBJECTS = new Set(["statechain_commitments", "shares", "proofs", "prevouts"]);
+const U64_FIELDS = new Set(["amount_sats", "max_fee_sats", "sats"]);
 function convert(key: string, v: unknown): unknown {
   if (v === null) return undefined;
-  if (key === "amount_sats") return BigInt(v as number);
+  if (U64_FIELDS.has(key)) return BigInt(v as number);
   if (Array.isArray(v)) {
     if (LISTS_OF_OBJECTS.has(key)) {
       return v.map((x) => (Array.isArray(x) ? new Uint8Array(x) : convertFields(x as object)));

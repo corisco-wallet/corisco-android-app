@@ -91,13 +91,17 @@ export class PostcardReader {
   private pos = 0;
   constructor(private buf: Uint8Array) {}
 
+  private readByte(): number {
+    // Without this, a missing byte could pass for a valid answer, such as "approved".
+    if (this.remaining <= 0) throw new Error("decodeResponse: message is cut short");
+    return this.buf[this.pos++]!;
+  }
+
   readVarintU32(): number {
     let result = 0;
     let shift = 0;
     while (true) {
-      // Without this, missing bytes would read as 0, a valid value (for LoginOutcome, "Approved").
-      if (this.remaining <= 0) throw new Error("decodeResponse: message is cut short");
-      const byte = this.buf[this.pos++]!;
+      const byte = this.readByte();
       result |= (byte & 0x7f) << shift;
       if ((byte & 0x80) === 0) break;
       shift += 7;
@@ -106,7 +110,7 @@ export class PostcardReader {
   }
 
   readBool(): boolean {
-    return this.buf[this.pos++]! !== 0;
+    return this.readByte() !== 0;
   }
 
   readBytes(): Uint8Array {
@@ -133,6 +137,8 @@ export type StatechainCommitmentWire = {
   hiding: Uint8Array;
   binding: Uint8Array;
 };
+
+export type PrevOutWire = { sats: bigint; script: Uint8Array };
 
 // Mirrors ble.rs's `KeyDerivationRef` enum -- declaration order (Leaf,
 // Deposit, StaticDeposit, Ecies, Random) is the wire discriminant, same as
@@ -207,7 +213,43 @@ export type Request =
       numShares: number;
     }
   | { type: "GetDeviceInfo" }
-  | { type: "ConfirmLogin" };
+  | { type: "ConfirmLogin" }
+  | {
+      type: "ApprovePayment";
+      invoice: string;
+      /** Only for an invoice that doesn't set an amount. */
+      amountSats: bigint | undefined;
+      maxFeeSats: bigint;
+    }
+  | {
+      type: "SignTx";
+      commitmentId: number;
+      leafId: string;
+      /** Without signatures; the device hashes it itself. */
+      transaction: Uint8Array;
+      prevouts: PrevOutWire[];
+      statechainCommitments: StatechainCommitmentWire[];
+      verifyingKey: Uint8Array;
+      adaptorPublicKey: Uint8Array | undefined;
+    }
+  | {
+      type: "ClaimLeaf";
+      leafId: string;
+      transferId: string;
+      ciphertext: Uint8Array;
+      senderSignature: Uint8Array;
+      threshold: number;
+      numShares: number;
+    };
+
+function writeStatechainCommitments(w: PostcardWriter, commitments: StatechainCommitmentWire[]): void {
+  w.writeVarintU32(commitments.length);
+  for (const sc of commitments) {
+    w.writeBytes(sc.identifier);
+    w.writeBytes(sc.hiding);
+    w.writeBytes(sc.binding);
+  }
+}
 
 export function encodeRequest(req: Request): Uint8Array {
   const w = new PostcardWriter();
@@ -220,12 +262,7 @@ export function encodeRequest(req: Request): Uint8Array {
       w.writeVarintU32(req.commitmentId);
       w.writeString(req.leafId);
       w.writeBytes(req.message);
-      w.writeVarintU32(req.statechainCommitments.length);
-      for (const sc of req.statechainCommitments) {
-        w.writeBytes(sc.identifier);
-        w.writeBytes(sc.hiding);
-        w.writeBytes(sc.binding);
-      }
+      writeStatechainCommitments(w, req.statechainCommitments);
       w.writeBytes(req.verifyingKey);
       w.writeOptionBytes(req.adaptorPublicKey);
       w.writeBool(req.requiresConfirmation);
@@ -276,6 +313,35 @@ export function encodeRequest(req: Request): Uint8Array {
     case "ConfirmLogin":
       w.writeVarintU32(11);
       break;
+    case "ApprovePayment":
+      w.writeVarintU32(12);
+      w.writeString(req.invoice);
+      w.writeOptionU64(req.amountSats);
+      w.writeVarintU64(req.maxFeeSats);
+      break;
+    case "SignTx":
+      w.writeVarintU32(13);
+      w.writeVarintU32(req.commitmentId);
+      w.writeString(req.leafId);
+      w.writeBytes(req.transaction);
+      w.writeVarintU32(req.prevouts.length);
+      for (const prevout of req.prevouts) {
+        w.writeVarintU64(prevout.sats);
+        w.writeBytes(prevout.script);
+      }
+      writeStatechainCommitments(w, req.statechainCommitments);
+      w.writeBytes(req.verifyingKey);
+      w.writeOptionBytes(req.adaptorPublicKey);
+      break;
+    case "ClaimLeaf":
+      w.writeVarintU32(14);
+      w.writeString(req.leafId);
+      w.writeString(req.transferId);
+      w.writeBytes(req.ciphertext);
+      w.writeBytes(req.senderSignature);
+      w.writeVarintU32(req.threshold);
+      w.writeVarintU32(req.numShares);
+      break;
   }
   return w.finish();
 }
@@ -320,7 +386,8 @@ export type Response =
   | { type: "Shares"; shares: ShareWire[] }
   | { type: "SubtractSplitAndEncrypt"; shares: ShareWire[]; secretCipher: Uint8Array }
   | { type: "DeviceInfo"; modelId: number; modelName: string; firmwareVersion: string; protocolVersion: number }
-  | { type: "LoginResult"; outcome: LoginOutcome };
+  | { type: "LoginResult"; outcome: LoginOutcome }
+  | { type: "PaymentApproval"; approved: boolean };
 
 export function decodeResponse(bytes: Uint8Array): Response {
   const r = new PostcardReader(bytes);
@@ -358,6 +425,8 @@ export function decodeResponse(bytes: Uint8Array): Response {
       };
     case 8:
       return { type: "LoginResult", outcome: readLoginOutcome(r) };
+    case 9:
+      return { type: "PaymentApproval", approved: r.readBool() };
     default:
       throw new Error(`decodeResponse: unknown Response variant ${variant}`);
   }
