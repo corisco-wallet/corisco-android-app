@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/corisco-wallet/corisco-android-app/compare/v0.5.0...v0.6.0) (2027-01-02)
+
+
+### Features
+
+* **app:** pay with one confirmation on the device ([#56](https://github.com/corisco-wallet/corisco-android-app/issues/56)) ([31e8049](https://github.com/corisco-wallet/corisco-android-app/commit/31e804999b12761c78f354127db265dd7b7f4117))
+
 ## [0.5.0](https://github.com/corisco-wallet/corisco-android-app/compare/v0.4.0...v0.5.0) (2026-12-01)
 
 
