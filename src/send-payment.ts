@@ -1,6 +1,6 @@
 import { decode as decodeBolt11 } from "light-bolt11-decoder";
-import type { SparkWallet } from "@buildonspark/spark-sdk";
 import { PaymentDeclinedError, type BleHardwareSigner } from "./ble-hardware-signer";
+import type { HardwareSparkWallet } from "./hardware-spark-wallet";
 import { btcToSats } from "./price";
 
 const FEE_MARGIN_SATS = 10;
@@ -78,24 +78,33 @@ export function buildPayParams({
 }
 
 /** What the device shows while it waits for the user to approve a payment. */
-export type PaymentPrompt = { amountSats: bigint; maxFeeSats: bigint; paymentCode: string | null };
+export type PaymentPrompt = {
+  amountSats: bigint;
+  maxFeeSats: bigint;
+  maxSwapSats: bigint;
+  paymentCode: string | null;
+};
 
 /**
  * The device approves the whole payment up front or, if it can't, every Sign on its own, so this
  * must never use withoutSpendConfirmation. `onPrompt` gets null once the user has answered.
  */
 export async function payInvoice(
-  wallet: SparkWallet,
+  wallet: HardwareSparkWallet,
   signer: BleHardwareSigner,
   params: Parameters<typeof buildPayParams>[0],
   onPrompt: (prompt: PaymentPrompt | null) => void = () => {},
 ) {
-  const { invoice, invoiceAmountSats, amountSats } = params;
+  const { invoice, invoiceAmountSats, amountSats, feeEstimateSats } = params;
   const payParams = buildPayParams(params);
   const maxFeeSats = BigInt(payParams.maxFeeSats);
+  const maxSwapSats = wallet.maxSwapSats({
+    expectedSats: feeEstimateSats === null ? null : amountSats + feeEstimateSats,
+    mostSats: amountSats + maxFeeSats,
+  });
 
   const promptTimer = setTimeout(
-    () => onPrompt({ amountSats, maxFeeSats, paymentCode: invoicePaymentCode(invoice) }),
+    () => onPrompt({ amountSats, maxFeeSats, maxSwapSats, paymentCode: invoicePaymentCode(invoice) }),
     PROMPT_DELAY_MS,
   );
   let approved: boolean;
@@ -104,6 +113,7 @@ export async function payInvoice(
       invoice,
       amountSats: invoiceAmountSats === null ? amountSats : undefined,
       maxFeeSats,
+      maxSwapSats,
     });
   } finally {
     clearTimeout(promptTimer);

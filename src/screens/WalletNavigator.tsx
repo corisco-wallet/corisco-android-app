@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
-import type { SparkWallet as SparkWalletType } from "@buildonspark/spark-sdk";
+import type { HardwareSparkWallet } from "../hardware-spark-wallet";
 import type { WalletTransfer } from "@buildonspark/spark-sdk/types";
 import type { BleHardwareSigner } from "../ble-hardware-signer";
 import type { DeviceInfo } from "../device-info";
@@ -17,7 +17,7 @@ import { TransactionDetailScreen } from "./TransactionDetailScreen";
 type Screen = "home" | "receive" | "send" | "settings" | "about" | "transaction";
 
 type Props = {
-  wallet: SparkWalletType;
+  wallet: HardwareSparkWallet;
   signer: BleHardwareSigner;
   identityPubkey: string | null;
   deviceInfo: DeviceInfo | null;

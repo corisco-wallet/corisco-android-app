@@ -220,6 +220,8 @@ export type Request =
       /** Only for an invoice that doesn't set an amount. */
       amountSats: bigint | undefined;
       maxFeeSats: bigint;
+      /** The most the payment may swap with the provider to get coins of the right size. */
+      maxSwapSats: bigint;
     }
   | {
       type: "SignTx";
@@ -318,6 +320,7 @@ export function encodeRequest(req: Request): Uint8Array {
       w.writeString(req.invoice);
       w.writeOptionU64(req.amountSats);
       w.writeVarintU64(req.maxFeeSats);
+      w.writeVarintU64(req.maxSwapSats);
       break;
     case "SignTx":
       w.writeVarintU32(13);

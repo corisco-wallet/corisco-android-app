@@ -126,15 +126,23 @@ export class BleHardwareSigner extends DefaultSparkSigner {
     invoice,
     amountSats,
     maxFeeSats,
+    maxSwapSats,
   }: {
     invoice: string;
     amountSats?: bigint;
     maxFeeSats: bigint;
+    maxSwapSats: bigint;
   }): Promise<boolean> {
     if (!this.approvesPayments) return false;
     let resp;
     try {
-      resp = await this.conn.request({ type: "ApprovePayment", invoice: invoice.toLowerCase(), amountSats, maxFeeSats });
+      resp = await this.conn.request({
+        type: "ApprovePayment",
+        invoice: invoice.toLowerCase(),
+        amountSats,
+        maxFeeSats,
+        maxSwapSats,
+      });
     } catch (err) {
       if (err instanceof DeviceError) return false;
       throw err;

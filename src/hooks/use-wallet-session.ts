@@ -1,5 +1,4 @@
 import { useCallback, useRef, useState } from "react";
-import type { SparkWallet as SparkWalletType } from "@buildonspark/spark-sdk";
 import { BleHardwareSigner } from "../ble-hardware-signer";
 import { BleSignerConnection } from "../ble-transport";
 import { showAlert } from "../components/AppAlert";
@@ -36,7 +35,7 @@ export function useWalletSession({
   startPairScan,
   cancelPairScan,
 }: Options) {
-  const [wallet, setWallet] = useState<SparkWalletType | null>(null);
+  const [wallet, setWallet] = useState<HardwareSparkWallet | null>(null);
   const [identityPubkey, setIdentityPubkey] = useState<string | null>(null);
   const [deviceInfo, setDeviceInfo] = useState<DeviceInfo | null>(null);
   const [lightningAddress, setLightningAddress] = useState<string | null>(null);
@@ -45,7 +44,7 @@ export function useWalletSession({
 
   const signerRef = useRef<BleHardwareSigner | null>(null);
   const connRef = useRef<BleSignerConnection | null>(null);
-  const walletRef = useRef<SparkWalletType | null>(null);
+  const walletRef = useRef<HardwareSparkWallet | null>(null);
   const registeringRef = useRef(false);
 
   // Never blocks or fails the connection: the wallet works without an address, and the next connect retries.
@@ -83,7 +82,7 @@ export function useWalletSession({
 
   // Claiming can take many BLE round-trips, so it runs after Home is shown; Home displays `claiming` meanwhile.
   const claimInBackground = useCallback(
-    async (w: SparkWalletType, signer: BleHardwareSigner) => {
+    async (w: HardwareSparkWallet, signer: BleHardwareSigner) => {
       await claimPending(w, signer);
       if (walletRef.current !== w) return;
       await Promise.all([refreshBalance(w), refreshTransfers(w)]).catch((err) =>

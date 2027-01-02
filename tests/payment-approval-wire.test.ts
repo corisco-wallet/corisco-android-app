@@ -8,11 +8,12 @@ const unhex = (h: string) => new Uint8Array(Buffer.from(h, "hex"));
 describe("payment approval messages", () => {
   it("encodes ApprovePayment", () => {
     const request = { type: "ApprovePayment", invoice: "lnbc2500u1example" } as const;
-    expect(hex(encodeRequest({ ...request, amountSats: undefined, maxFeeSats: 710n }))).toBe(
-      "0c116c6e62633235303075316578616d706c6500c605",
+    expect(hex(encodeRequest({ ...request, amountSats: undefined, maxFeeSats: 710n, maxSwapSats: 0n }))).toBe(
+      "0c116c6e62633235303075316578616d706c6500c60500",
     );
-    expect(hex(encodeRequest({ ...request, amountSats: 5_000_000_000n, maxFeeSats: 5_000_000_001n }))).toBe(
-      "0c116c6e62633235303075316578616d706c650180e497d01281e497d012",
+    const large = { amountSats: 5_000_000_000n, maxFeeSats: 5_000_000_001n, maxSwapSats: 5_000_000_002n };
+    expect(hex(encodeRequest({ ...request, ...large }))).toBe(
+      "0c116c6e62633235303075316578616d706c650180e497d01281e497d01282e497d012",
     );
   });
 

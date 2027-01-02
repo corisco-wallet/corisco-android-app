@@ -75,7 +75,7 @@ async function sign(signer: BleHardwareSigner, message: Uint8Array, adaptorPubKe
 }
 
 const payment = { amountSats: 1_000n, destination: "lnbc…abcd" };
-const invoice = { invoice: "LNBC10U1EXAMPLE", maxFeeSats: 10n };
+const invoice = { invoice: "LNBC10U1EXAMPLE", maxFeeSats: 10n, maxSwapSats: 4_096n };
 
 describe("supportsPaymentApproval", () => {
   it("is false for firmware that doesn't know the request", async () => {
@@ -100,7 +100,7 @@ describe("approvePayment", () => {
     const { conn, requests } = fakeDevice();
     expect(await new BleHardwareSigner(conn, true).approvePayment(invoice)).toBe(true);
     expect(requests).toEqual([
-      { type: "ApprovePayment", invoice: "lnbc10u1example", amountSats: undefined, maxFeeSats: 10n },
+      { type: "ApprovePayment", invoice: "lnbc10u1example", amountSats: undefined, maxFeeSats: 10n, maxSwapSats: 4_096n },
     ]);
   });
 

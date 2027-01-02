@@ -15,7 +15,7 @@ import {
   View,
 } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import type { SparkWallet as SparkWalletType } from "@buildonspark/spark-sdk";
+import type { HardwareSparkWallet } from "../hardware-spark-wallet";
 import type { BleHardwareSigner } from "../ble-hardware-signer";
 import { AmountCard } from "../components/AmountCard";
 import { KeyboardScroll } from "../components/KeyboardScroll";
@@ -57,7 +57,7 @@ export function SendScreen({
   onBack,
   onPaid,
 }: {
-  wallet: SparkWalletType;
+  wallet: HardwareSparkWallet;
   signer: BleHardwareSigner;
   settings: Settings;
   btcPrice: number | null;

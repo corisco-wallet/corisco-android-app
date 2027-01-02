@@ -12,7 +12,7 @@ const UNKNOWN_REQUEST = "bad request framing/encoding";
  */
 export async function supportsPaymentApproval(conn: Requester): Promise<boolean> {
   try {
-    await conn.request({ type: "ApprovePayment", invoice: "", amountSats: undefined, maxFeeSats: 0n });
+    await conn.request({ type: "ApprovePayment", invoice: "", amountSats: undefined, maxFeeSats: 0n, maxSwapSats: 0n });
   } catch (err) {
     if (err instanceof DeviceError) return !err.message.includes(UNKNOWN_REQUEST);
     throw err;

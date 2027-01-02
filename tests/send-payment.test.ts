@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { bech32 } from "@scure/base";
-import type { SparkWallet } from "@buildonspark/spark-sdk";
 
 vi.mock("react-native", () => ({ PermissionsAndroid: {}, Platform: { OS: "android" } }));
 vi.mock("react-native-ble-plx", () => ({ BleManager: class {} }));
 
 import { PaymentDeclinedError, type BleHardwareSigner } from "../src/ble-hardware-signer";
+import type { HardwareSparkWallet } from "../src/hardware-spark-wallet";
 import {
   buildPayParams,
   decodeInvoiceAmountSats,
@@ -153,13 +153,14 @@ describe("payInvoice", () => {
       withoutSpendConfirmation: vi.fn(),
     };
     const wallet = {
+      maxSwapSats: vi.fn((_payment: unknown) => 262_144n),
       payLightningInvoice: vi.fn(async (_params: unknown) => {
         events.push("pay");
         return { id: "payment" };
       }),
     };
     const pay = (params: Parameters<typeof payInvoice>[2] = fixed, onPrompt?: Parameters<typeof payInvoice>[3]) =>
-      payInvoice(wallet as unknown as SparkWallet, signer as unknown as BleHardwareSigner, params, onPrompt);
+      payInvoice(wallet as unknown as HardwareSparkWallet, signer as unknown as BleHardwareSigner, params, onPrompt);
     return { events, signer, wallet, pay };
   }
 
@@ -172,7 +173,12 @@ describe("payInvoice", () => {
     await pay();
 
     expect(events).toEqual(["approve", "enter", "pay", "exit"]);
-    expect(signer.approvePayment).toHaveBeenCalledWith({ invoice: INVOICE_250K_SATS, amountSats: undefined, maxFeeSats: 13n });
+    expect(signer.approvePayment).toHaveBeenCalledWith({
+      invoice: INVOICE_250K_SATS,
+      amountSats: undefined,
+      maxFeeSats: 13n,
+      maxSwapSats: 262_144n,
+    });
     expect(signer.withSpendContext.mock.calls[0]![0]).toEqual({
       amountSats: 250_000n,
       destination: shortInvoice(INVOICE_250K_SATS),
@@ -185,13 +191,26 @@ describe("payInvoice", () => {
     const { signer, wallet, pay } = setup();
     await pay({ invoice: INVOICE_NO_AMOUNT, invoiceAmountSats: null, amountSats: 10n, feeEstimateSats: null });
 
-    expect(signer.approvePayment).toHaveBeenCalledWith({ invoice: INVOICE_NO_AMOUNT, amountSats: 10n, maxFeeSats: 100n });
+    expect(signer.approvePayment).toHaveBeenCalledWith({
+      invoice: INVOICE_NO_AMOUNT,
+      amountSats: 10n,
+      maxFeeSats: 100n,
+      maxSwapSats: 262_144n,
+    });
     expect(wallet.payLightningInvoice).toHaveBeenCalledWith({
       invoice: INVOICE_NO_AMOUNT,
       amountSatsToSend: 10,
       maxFeeSats: 100,
       preferSpark: false,
     });
+  });
+
+  it("counts the fee when it works out the swap", async () => {
+    const { wallet, pay } = setup();
+    await pay();
+    expect(wallet.maxSwapSats).toHaveBeenLastCalledWith({ expectedSats: 250_003n, mostSats: 250_013n });
+    await pay({ ...fixed, feeEstimateSats: null });
+    expect(wallet.maxSwapSats).toHaveBeenLastCalledWith({ expectedSats: null, mostSats: 250_100n });
   });
 
   it("pays with a prompt per signature when the device can't approve the whole payment", async () => {
@@ -218,7 +237,9 @@ describe("payInvoice", () => {
     const paid = pay(fixed, (prompt) => prompts.push(prompt));
 
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(prompts).toEqual([{ amountSats: 250_000n, maxFeeSats: 13n, paymentCode: "pp5 qqqs yqcy q5rq" }]);
+    expect(prompts).toEqual([
+      { amountSats: 250_000n, maxFeeSats: 13n, maxSwapSats: 262_144n, paymentCode: "pp5 qqqs yqcy q5rq" },
+    ]);
     answer(true);
     await paid;
     expect(prompts.at(-1)).toBeNull();

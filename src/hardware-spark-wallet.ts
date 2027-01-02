@@ -1,5 +1,6 @@
 import { SparkWallet, type ConfigOptions, type SparkSigner } from "@buildonspark/spark-sdk";
 import { BleHardwareSigner } from "./ble-hardware-signer";
+import { maxSwapSats } from "./change-swap";
 
 /** `SparkWallet` that gives the device what it needs to check incoming coins and background swaps. */
 export class HardwareSparkWallet extends SparkWallet {
@@ -16,6 +17,16 @@ export class HardwareSparkWallet extends SparkWallet {
       this.hardwareSigner?.rememberSender(transfer);
       return verify(transfer);
     };
+  }
+
+  /** `expectedSats` is null when the fee isn't known; `mostSats` is the amount with the highest fee. */
+  maxSwapSats({ expectedSats, mostSats }: { expectedSats: bigint | null; mostSats: bigint }): bigint {
+    const available = this.leafManager.selectLeavesReadOnly(this.leafManager.getAvailableBalance());
+    const sats = maxSwapSats(
+      available.map((leaf) => leaf.value),
+      { expectedSats: expectedSats === null ? null : Number(expectedSats), mostSats: Number(mostSats) },
+    );
+    return BigInt(sats);
   }
 
   /** The SDK retries after every sync and claim, which would keep a refusing device busy for nothing. */

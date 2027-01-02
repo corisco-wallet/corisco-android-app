@@ -10,6 +10,7 @@ export function PaymentPromptCard({ prompt }: { prompt: PaymentPrompt }) {
     <View style={styles.card}>
       <Row label="Send" value={formatSats(prompt.amountSats)} />
       <Row label="Fee up to" value={formatSats(prompt.maxFeeSats)} />
+      {prompt.maxSwapSats > 0n && <Row label="Swaps for change, up to" value={formatSats(prompt.maxSwapSats)} />}
       {prompt.paymentCode && <Row label="Invoice contains" value={prompt.paymentCode} />}
       <Text style={styles.hint}>
         Accept only if the invoice you were given contains the letters shown on your device.
