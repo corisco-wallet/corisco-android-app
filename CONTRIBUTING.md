@@ -41,9 +41,9 @@ npm test
 Append new variants in the same relative position in `postcard.ts` until the
 tests pass.
 
-The About screen offers a firmware update when the device is older than
-`LATEST_FIRMWARE_VERSION` in `src/device-info.ts`. Raise it after a firmware
-release that users should install.
+Settings and About offer a firmware update when the device is older than the
+firmware's latest GitHub release. The app asks GitHub when Settings opens, so a
+firmware release needs no change here.
 
 ## Releases
 

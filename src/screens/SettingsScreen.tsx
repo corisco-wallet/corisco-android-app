@@ -12,6 +12,7 @@ import { CURRENCIES, TRANSACTION_COUNT_OPTIONS, type BalanceUnit, type Settings 
 export function SettingsScreen({
   settings,
   deviceInfo,
+  latestFirmware,
   onChange,
   onAbout,
   onDisconnect,
@@ -19,12 +20,13 @@ export function SettingsScreen({
 }: {
   settings: Settings;
   deviceInfo: DeviceInfo | null;
+  latestFirmware: string | null;
   onChange: (patch: Partial<Settings>) => void;
   onAbout: () => void;
   onDisconnect: () => void;
   onBack: () => void;
 }) {
-  const updateAvailable = deviceInfo !== null && isUpdateAvailable(deviceInfo);
+  const updateAvailable = deviceInfo !== null && isUpdateAvailable(deviceInfo, latestFirmware);
 
   return (
     <ScrollView contentContainerStyle={styles.container}>

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { DeviceError } from "../src/device-error";
 import {
-  LATEST_FIRMWARE_VERSION,
   LEGACY_DEVICE_INFO,
   SUPPORTED_PROTOCOL_VERSION,
   compareVersions,
@@ -17,7 +16,7 @@ import {
 const reported = (patch: Partial<DeviceInfo> = {}): DeviceInfo => ({
   modelId: 1,
   modelName: "Corisco T-Display-S3",
-  firmwareVersion: LATEST_FIRMWARE_VERSION,
+  firmwareVersion: "0.1.6",
   protocolVersion: 1,
   source: "reported",
   ...patch,
@@ -92,9 +91,14 @@ describe("compatibility with this app", () => {
   });
 
   it("offers an update only when the device is behind the latest firmware", () => {
-    expect(isUpdateAvailable(LEGACY_DEVICE_INFO)).toBe(true);
-    expect(isUpdateAvailable(reported())).toBe(false);
-    expect(isUpdateAvailable(reported({ firmwareVersion: "999.0.0" }))).toBe(false);
+    expect(isUpdateAvailable(LEGACY_DEVICE_INFO, "0.1.6")).toBe(true);
+    expect(isUpdateAvailable(reported(), "0.1.7")).toBe(true);
+    expect(isUpdateAvailable(reported(), "0.1.6")).toBe(false);
+    expect(isUpdateAvailable(reported(), "0.1.5")).toBe(false);
+  });
+
+  it("doesn't offer an update when the latest firmware is unknown", () => {
+    expect(isUpdateAvailable(LEGACY_DEVICE_INFO, null)).toBe(false);
   });
 });
 

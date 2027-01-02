@@ -5,6 +5,7 @@ import type { HardwareSparkWallet } from "../hardware-spark-wallet";
 import type { WalletTransfer } from "@buildonspark/spark-sdk/types";
 import type { BleHardwareSigner } from "../ble-hardware-signer";
 import type { DeviceInfo } from "../device-info";
+import { useLatestFirmware } from "../hooks/use-latest-firmware";
 import type { Settings } from "../settings-store";
 import { colors } from "../theme";
 import { AboutScreen } from "./AboutScreen";
@@ -42,6 +43,7 @@ export function WalletNavigator(props: Props) {
   const { wallet, signer, settings, btcPrice, availableSats } = props;
   const [screen, setScreen] = useState<Screen>("home");
   const [selectedTransfer, setSelectedTransfer] = useState<WalletTransfer | null>(null);
+  const latestFirmware = useLatestFirmware(screen === "settings");
   const goHome = () => setScreen("home");
 
   return (
@@ -96,13 +98,20 @@ export function WalletNavigator(props: Props) {
         <SettingsScreen
           settings={settings}
           deviceInfo={props.deviceInfo}
+          latestFirmware={latestFirmware}
           onChange={props.onSettingsChange}
           onAbout={() => setScreen("about")}
           onDisconnect={props.onDisconnect}
           onBack={goHome}
         />
       )}
-      {screen === "about" && <AboutScreen deviceInfo={props.deviceInfo} onBack={() => setScreen("settings")} />}
+      {screen === "about" && (
+        <AboutScreen
+          deviceInfo={props.deviceInfo}
+          latestFirmware={latestFirmware}
+          onBack={() => setScreen("settings")}
+        />
+      )}
       {screen === "transaction" && selectedTransfer && (
         <TransactionDetailScreen transfer={selectedTransfer} settings={settings} btcPrice={btcPrice} onBack={goHome} />
       )}

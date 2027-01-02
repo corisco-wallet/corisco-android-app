@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { DeviceError } from "../src/device-error";
-import { LATEST_FIRMWARE_VERSION, LEGACY_DEVICE_INFO, compareVersions, type DeviceInfo } from "../src/device-info";
+import { LEGACY_DEVICE_INFO, type DeviceInfo } from "../src/device-info";
 import { LOGIN_CONFIRMATION, LoginRefusedError, confirmLogin, loginRefusedAlert } from "../src/login";
 
 const device = (patch: Partial<DeviceInfo> = {}): DeviceInfo => ({
@@ -55,10 +55,6 @@ describe("confirmLogin", () => {
     await confirmLogin({ request }, info, onPrompt);
     expect(request).not.toHaveBeenCalled();
     expect(onPrompt).not.toHaveBeenCalled();
-  });
-
-  it("is supported by the latest firmware", () => {
-    expect(compareVersions(LATEST_FIRMWARE_VERSION, LOGIN_CONFIRMATION[1]!)).toBeGreaterThanOrEqual(0);
   });
 });
 

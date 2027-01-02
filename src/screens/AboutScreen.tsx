@@ -1,7 +1,6 @@
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import pkg from "../../package.json";
 import {
-  LATEST_FIRMWARE_VERSION,
   formatFirmwareVersion,
   formatModelName,
   isUpdateAvailable,
@@ -19,7 +18,15 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function AboutScreen({ deviceInfo, onBack }: { deviceInfo: DeviceInfo | null; onBack: () => void }) {
+export function AboutScreen({
+  deviceInfo,
+  latestFirmware,
+  onBack,
+}: {
+  deviceInfo: DeviceInfo | null;
+  latestFirmware: string | null;
+  onBack: () => void;
+}) {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <TouchableOpacity onPress={onBack} style={styles.backButton}>
@@ -41,8 +48,8 @@ export function AboutScreen({ deviceInfo, onBack }: { deviceInfo: DeviceInfo | n
             <InfoRow label="Model" value={formatModelName(deviceInfo)} />
             <InfoRow label="Firmware" value={formatFirmwareVersion(deviceInfo)} />
           </View>
-          {isUpdateAvailable(deviceInfo) && (
-            <Text style={styles.updateNotice}>Firmware update available (v{LATEST_FIRMWARE_VERSION})</Text>
+          {isUpdateAvailable(deviceInfo, latestFirmware) && (
+            <Text style={styles.updateNotice}>Firmware update available (v{latestFirmware})</Text>
           )}
         </>
       )}
