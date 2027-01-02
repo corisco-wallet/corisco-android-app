@@ -231,6 +231,7 @@ export function SendScreen({
   const [feeEstimateSats, setFeeEstimateSats] = useState<bigint | null>(null);
   const [feeLoading, setFeeLoading] = useState(false);
   const [feeError, setFeeError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const trimmed = activeInvoice;
@@ -269,7 +270,7 @@ export function SendScreen({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [activeInvoice, effectiveAmountSats, invoiceAmountSats, wallet]);
+  }, [activeInvoice, effectiveAmountSats, invoiceAmountSats, wallet, attempt]);
 
   const insufficientFunds = isInsufficientFunds({
     availableSats,
@@ -339,7 +340,10 @@ export function SendScreen({
     }
   };
 
-  const retry = () => setPayOutcome(null);
+  const retry = () => {
+    setPayOutcome(null);
+    setAttempt((n) => n + 1);
+  };
 
   const finish = () => {
     setPayOutcome(null);
