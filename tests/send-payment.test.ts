@@ -225,7 +225,7 @@ describe("payInvoice", () => {
     signer.approvePayment.mockRejectedValue(new PaymentDeclinedError());
     const error = await pay().catch((err) => err);
     expect(wallet.payLightningInvoice).not.toHaveBeenCalled();
-    expect(paymentErrorMessage(error)).toBe("You declined it on your device. Nothing was sent.");
+    expect(paymentErrorMessage(error)).toBe("It wasn't accepted on your device. Nothing was sent.");
   });
 
   it("describes the prompt only while the device waits for an answer", async () => {

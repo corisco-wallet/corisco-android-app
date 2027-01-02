@@ -126,5 +126,5 @@ export async function payInvoice(
 }
 
 export function paymentErrorMessage(err: unknown): string {
-  return err instanceof PaymentDeclinedError ? "You declined it on your device. Nothing was sent." : String(err);
+  return err instanceof PaymentDeclinedError ? "It wasn't accepted on your device. Nothing was sent." : String(err);
 }
