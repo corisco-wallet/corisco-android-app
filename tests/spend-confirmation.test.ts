@@ -85,6 +85,17 @@ describe("spend confirmation wrappers", () => {
     });
   });
 
+  it("requires confirmation for a payment while a claim waits for it to end", async () => {
+    await ctx.signer.withoutSpendConfirmation(async () => {
+      await ctx.signer.withSpendContext({ amountSats: 2100n, destination: "lnbc…abcd" }, async () => {
+        const req = await ctx.sign();
+        expect(req.requiresConfirmation).toBe(true);
+        expect(req.amountSats).toBe(2100n);
+      });
+      expect((await ctx.sign()).requiresConfirmation).toBe(false);
+    });
+  });
+
   it("restores confirmation after a claim throws", async () => {
     await expect(
       ctx.signer.withoutSpendConfirmation(async () => {

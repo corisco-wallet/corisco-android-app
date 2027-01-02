@@ -27,10 +27,14 @@ import {
   type SplitSecretWithProofsParams,
   type SubtractSplitAndEncryptParams,
   type SubtractSplitAndEncryptResult,
+  type TransferService,
   type VerifiableSecretShare,
 } from "@buildonspark/spark-sdk";
 import { BleSignerConnection } from "./ble-transport";
+import { DeviceError } from "./device-error";
+import { bytesToHex } from "./hex";
 import type { KeyDerivationRefWire, ShareWire, StatechainCommitmentWire } from "./postcard";
+import { findSigningTransaction, rememberSigningTransactions } from "./signing-transactions";
 
 function hexToBytes(hex: string): Uint8Array {
   const bytes = new Uint8Array(hex.length / 2);
@@ -61,6 +65,33 @@ function sharesFromWire(shares: ShareWire[]): VerifiableSecretShare[] {
   return shares.map((s) => ({ threshold: s.threshold, index: s.index, share: s.share, proofs: s.proofs }));
 }
 
+export class PaymentDeclinedError extends Error {
+  constructor() {
+    super("payment declined on device");
+    this.name = "PaymentDeclinedError";
+  }
+}
+
+/** The fee or the coins changed after the limits of a payment were worked out. Nothing was sent. */
+export class PaymentChangedError extends Error {
+  constructor() {
+    super("payment changed before it was signed");
+    this.name = "PaymentChangedError";
+  }
+}
+
+/** How the device refuses a signature beyond the limits the user approved. */
+const OVER_LIMIT = "more than the approved amount";
+
+export type IncomingTransfer = Parameters<TransferService["verifyPendingTransfer"]>[0];
+
+type SpendContext = {
+  amountSats: bigint;
+  destination: string;
+  /** From `approvePayment`: the device already approved the whole payment. */
+  approved?: boolean;
+};
+
 export class BleHardwareSigner extends DefaultSparkSigner {
   /** Called with the number of device signatures confirmed so far during a payment, and null once it ends. */
   onSignatureConfirmed?: (confirmed: number | null) => void;
@@ -83,10 +114,62 @@ export class BleHardwareSigner extends DefaultSparkSigner {
   // corresponds to the leaf the app claims it does, so a filter like that
   // is unsafe -- it would let a real spend go through with no on-device
   // confirmation at all.
-  private spendContext: { amountSats: bigint; destination: string } | null = null;
+  private spendContext: (SpendContext & { overLimit?: boolean }) | null = null;
 
-  constructor(private conn: BleSignerConnection) {
+  /** Set once the device refuses to hand coins to the provider while no payment is approved. */
+  refusesBackgroundSwaps = false;
+
+  // Who sent each encrypted key share, by ciphertext: the SDK passes the signer only the ciphertext.
+  private senders = new Map<string, { transferId: string; senderSignature: Uint8Array }>();
+
+  /** `approvesPayments`: from `supportsPaymentApproval`, read on this same connection. */
+  constructor(
+    private conn: BleSignerConnection,
+    private readonly approvesPayments = false,
+  ) {
     super();
+    if (approvesPayments) rememberSigningTransactions();
+  }
+
+  /** Asks for the one tap that covers a whole payment, and throws if it's declined. Returns false
+   * if the device can't ask, in which case it confirms each signature instead. */
+  async approvePayment({
+    invoice,
+    amountSats,
+    maxFeeSats,
+    maxSwapSats,
+  }: {
+    invoice: string;
+    amountSats?: bigint;
+    maxFeeSats: bigint;
+    maxSwapSats: bigint;
+  }): Promise<boolean> {
+    if (!this.approvesPayments) return false;
+    let resp;
+    try {
+      resp = await this.conn.request({
+        type: "ApprovePayment",
+        invoice: invoice.toLowerCase(),
+        amountSats,
+        maxFeeSats,
+        maxSwapSats,
+      });
+    } catch (err) {
+      if (err instanceof DeviceError) return false;
+      throw err;
+    }
+    if (resp.type !== "PaymentApproval") throw new Error(`unexpected response to ApprovePayment: ${resp.type}`);
+    if (!resp.approved) throw new PaymentDeclinedError();
+    return true;
+  }
+
+  /** Call before the SDK claims `transfer`, so the device can check who sent it. */
+  rememberSender(transfer: IncomingTransfer): void {
+    if (!this.approvesPayments) return;
+    for (const { secretCipher, sig } of transfer.leaves) {
+      if (sig?.$case !== "signature") continue;
+      this.senders.set(bytesToHex(secretCipher), { transferId: transfer.id, senderSignature: sig.signature });
+    }
   }
 
   /** Marks the `Sign` requests `fn` triggers as claim refund-tx signatures (`requiresConfirmation:
@@ -116,16 +199,23 @@ export class BleHardwareSigner extends DefaultSparkSigner {
    * once, so this errs unconditionally toward asking every time.
    * `knownLeafIds` is unused for now -- kept in the parameter shape for a
    * future dedup that only activates once the signing order above is
-   * actually confirmed, not assumed. */
+   * actually confirmed, not assumed.
+   *
+   * None of that applies to an `approved` payment: the device checks each
+   * signature against what the user approved, so it doesn't ask again. */
   async withSpendContext<T>(
-    { amountSats, destination }: { amountSats: bigint; destination: string; knownLeafIds?: ReadonlySet<string> },
+    { amountSats, destination, approved }: SpendContext & { knownLeafIds?: ReadonlySet<string> },
     fn: () => Promise<T>,
   ): Promise<T> {
     const previous = this.spendContext;
     if (!previous) this.confirmedInSpend = 0;
-    this.spendContext = { amountSats, destination };
+    const context: NonNullable<typeof this.spendContext> = { amountSats, destination, approved };
+    this.spendContext = context;
     try {
       return await fn();
+    } catch (err) {
+      // The SDK wraps the device's error, so what it was is only known here.
+      throw context.overLimit ? new PaymentChangedError() : err;
     } finally {
       this.spendContext = previous;
       if (!previous) this.onSignatureConfirmed?.(null);
@@ -165,11 +255,44 @@ export class BleHardwareSigner extends DefaultSparkSigner {
       binding: commitment.binding,
     }));
 
+    // Same empty-Uint8Array-is-truthy caveat as HardwareBridgeSigner's
+    // signFrost -- see that file's comment on this exact gotcha.
+    const adaptorPublicKey =
+      params.adaptorPubKey && params.adaptorPubKey.length > 0 ? params.adaptorPubKey : undefined;
+
+    // A payment the device couldn't approve as a whole needs the prompts only `Sign` has.
+    const canCheck = this.approvesPayments && (!this.spendContext || this.spendContext.approved);
+    const signing = canCheck ? findSigningTransaction(params.message) : undefined;
+    if (signing) {
+      const isBackgroundSwap = adaptorPublicKey !== undefined && !this.spendContext;
+      if (isBackgroundSwap && this.refusesBackgroundSwaps) throw new Error("the device only swaps coins for a payment");
+      try {
+        const resp = await this.conn.request({
+          type: "SignTx",
+          commitmentId,
+          leafId,
+          ...signing,
+          statechainCommitments,
+          verifyingKey: params.verifyingKey,
+          adaptorPublicKey,
+        });
+        if (resp.type !== "Sign") throw new Error(`unexpected response to SignTx: ${resp.type}`);
+        return resp.signatureShare;
+      } catch (err) {
+        if (err instanceof DeviceError && isBackgroundSwap) this.refusesBackgroundSwaps = true;
+        if (err instanceof DeviceError && this.spendContext && err.message.includes(OVER_LIMIT)) {
+          this.spendContext.overLimit = true;
+        }
+        throw err;
+      }
+    }
+
     // Every Sign during an active spend context requires confirmation --
     // see `withSpendContext`'s doc comment for why this doesn't try to
     // filter which one is "the real spend" the way claiming's
-    // `withoutSpendConfirmation` safely can.
-    const requiresConfirmation = this.spendConfirmationSuppressedDepth === 0;
+    // `withoutSpendConfirmation` safely can. A claim that waits for the payment to end is still
+    // inside that wrapper, so the payment must not go by the depth alone.
+    const requiresConfirmation = this.spendContext !== null || this.spendConfirmationSuppressedDepth === 0;
 
     const resp = await this.conn.request({
       type: "Sign",
@@ -178,9 +301,7 @@ export class BleHardwareSigner extends DefaultSparkSigner {
       message: params.message,
       statechainCommitments,
       verifyingKey: params.verifyingKey,
-      // Same empty-Uint8Array-is-truthy caveat as HardwareBridgeSigner's
-      // signFrost -- see that file's comment on this exact gotcha.
-      adaptorPublicKey: params.adaptorPubKey && params.adaptorPubKey.length > 0 ? params.adaptorPubKey : undefined,
+      adaptorPublicKey,
       requiresConfirmation,
       amountSats: requiresConfirmation ? this.spendContext?.amountSats : undefined,
       destination: requiresConfirmation ? this.spendContext?.destination : undefined,
@@ -248,6 +369,8 @@ export class BleHardwareSigner extends DefaultSparkSigner {
     if (!second) {
       throw new Error("BleHardwareSigner.subtractAndSplitSecretWithProofsGivenDerivations requires `second`");
     }
+    const checked = await this.claimFromKnownSender(first, second, threshold, numShares);
+    if (checked) return checked;
     const resp = await this.conn.request({
       type: "SubtractAndSplitSecretWithProofs",
       first: toKeyDerivationRefWire(first),
@@ -257,6 +380,33 @@ export class BleHardwareSigner extends DefaultSparkSigner {
     });
     if (resp.type !== "Shares") throw new Error(`unexpected response: ${resp.type}`);
     return sharesFromWire(resp.shares);
+  }
+
+  /** Undefined if the device can't tell that the provider sent the coin; it then asks the user. */
+  private async claimFromKnownSender(
+    first: KeyDerivation,
+    second: KeyDerivation,
+    threshold: number,
+    numShares: number,
+  ): Promise<VerifiableSecretShare[] | undefined> {
+    if (first.type !== KeyDerivationType.ECIES || second.type !== KeyDerivationType.LEAF) return undefined;
+    const sender = this.senders.get(bytesToHex(first.path));
+    if (!sender) return undefined;
+    try {
+      const resp = await this.conn.request({
+        type: "ClaimLeaf",
+        leafId: second.path,
+        ...sender,
+        ciphertext: first.path,
+        threshold,
+        numShares,
+      });
+      if (resp.type !== "Shares") throw new Error(`unexpected response to ClaimLeaf: ${resp.type}`);
+      return sharesFromWire(resp.shares);
+    } catch (err) {
+      if (err instanceof DeviceError) return undefined;
+      throw err;
+    }
   }
 
   // Despite decrypting to a private key internally, the interface contract

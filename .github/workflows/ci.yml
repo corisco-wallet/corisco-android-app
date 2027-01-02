@@ -17,8 +17,7 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
 
-  # The app must speak the protocol of the firmware release it pins
-  # (package.json -> "corisco.firmware"). See CONTRIBUTING.md.
+  # The app must send and read the firmware's exact bytes. See CONTRIBUTING.md.
   firmware-contract:
     runs-on: ubuntu-latest
     steps:
@@ -28,10 +27,4 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - name: fetch the pinned firmware's protocol vectors
-        run: npm run fetch-vectors
-        env:
-          # The firmware repo is private; needs a fine-grained token with
-          # Contents: read on corisco-wallet/corisco-firmware (reuses the org PAT).
-          GH_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
       - run: npm test

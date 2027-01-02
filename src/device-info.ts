@@ -1,4 +1,3 @@
-import pkg from "../package.json";
 import { DeviceError } from "./device-error";
 import type { Request, Response } from "./postcard";
 
@@ -24,8 +23,8 @@ export const LEGACY_DEVICE_INFO: DeviceInfo = {
   source: "assumed",
 };
 
-export const LATEST_FIRMWARE_VERSION = pkg.corisco.firmware.tag.replace(/^v/, "");
-export const SUPPORTED_PROTOCOL_VERSION = pkg.corisco.firmware.protocol;
+/** The app refuses devices above this. The firmware raises it only for a change that breaks older apps. */
+export const SUPPORTED_PROTOCOL_VERSION = 1;
 
 type Requester = { request(req: Request): Promise<Response> };
 
@@ -74,8 +73,8 @@ export function isProtocolSupported(info: DeviceInfo): boolean {
   return info.protocolVersion <= SUPPORTED_PROTOCOL_VERSION;
 }
 
-export function isUpdateAvailable(info: DeviceInfo): boolean {
-  return compareVersions(info.firmwareVersion, LATEST_FIRMWARE_VERSION) < 0;
+export function isUpdateAvailable(info: DeviceInfo, latestFirmware: string | null): boolean {
+  return latestFirmware !== null && compareVersions(info.firmwareVersion, latestFirmware) < 0;
 }
 
 export function formatModelName(info: DeviceInfo): string {

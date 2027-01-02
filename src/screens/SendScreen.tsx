@@ -15,10 +15,11 @@ import {
   View,
 } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import type { SparkWallet as SparkWalletType } from "@buildonspark/spark-sdk";
+import type { HardwareSparkWallet } from "../hardware-spark-wallet";
 import type { BleHardwareSigner } from "../ble-hardware-signer";
 import { AmountCard } from "../components/AmountCard";
 import { KeyboardScroll } from "../components/KeyboardScroll";
+import { PaymentPromptCard } from "../components/PaymentPromptCard";
 import { fetchPayRequest, requestInvoice, satsRange, type FetchedInvoice, type PayRequest } from "../lnurl-pay";
 import { parsePaymentInput } from "../payment-input";
 import { colors, radii, spacing } from "../theme";
@@ -28,6 +29,8 @@ import {
   isInsufficientFunds,
   parseManualAmountSats,
   payInvoice,
+  paymentErrorMessage,
+  type PaymentPrompt,
 } from "../send-payment";
 import type { Settings } from "../settings-store";
 import { SendingScreen } from "./SendingScreen";
@@ -54,7 +57,7 @@ export function SendScreen({
   onBack,
   onPaid,
 }: {
-  wallet: SparkWalletType;
+  wallet: HardwareSparkWallet;
   signer: BleHardwareSigner;
   settings: Settings;
   btcPrice: number | null;
@@ -87,6 +90,7 @@ export function SendScreen({
   const [maxLoading, setMaxLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [signaturesConfirmed, setSignaturesConfirmed] = useState<number | null>(null);
+  const [paymentPrompt, setPaymentPrompt] = useState<PaymentPrompt | null>(null);
   const [paying, setPaying] = useState(false);
   // Full-screen result shown once `pay()` finishes, success or failure --
   // distinct from `error` below, which is only ever a pre-flight/form
@@ -227,6 +231,7 @@ export function SendScreen({
   const [feeEstimateSats, setFeeEstimateSats] = useState<bigint | null>(null);
   const [feeLoading, setFeeLoading] = useState(false);
   const [feeError, setFeeError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const trimmed = activeInvoice;
@@ -265,7 +270,7 @@ export function SendScreen({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [activeInvoice, effectiveAmountSats, invoiceAmountSats, wallet]);
+  }, [activeInvoice, effectiveAmountSats, invoiceAmountSats, wallet, attempt]);
 
   const insufficientFunds = isInsufficientFunds({
     availableSats,
@@ -308,20 +313,26 @@ export function SendScreen({
     setError(null);
     signer.onSignatureConfirmed = setSignaturesConfirmed;
     try {
-      // Every Sign this triggers requires on-device confirmation -- see
-      // `withSpendContext`'s doc comment for why it doesn't try to filter
-      // out any of them (a real spend silently went through with none
-      // shown at all, when this tried inferring which one to skip).
-      await payInvoice(wallet, signer, {
-        invoice: trimmed,
-        invoiceAmountSats,
-        amountSats: effectiveAmountSats,
-        feeEstimateSats,
-      });
+      // Without an approval of the whole payment, every Sign this triggers
+      // requires on-device confirmation -- see `withSpendContext`'s doc
+      // comment for why it doesn't try to filter out any of them (a real
+      // spend silently went through with none shown at all, when this tried
+      // inferring which one to skip).
+      await payInvoice(
+        wallet,
+        signer,
+        {
+          invoice: trimmed,
+          invoiceAmountSats,
+          amountSats: effectiveAmountSats,
+          feeEstimateSats,
+        },
+        setPaymentPrompt,
+      );
       setPayOutcome({ ok: true, message: `${formatAmount(effectiveAmountSats)} ${unitLabel} sent${successActionText(lnurlInvoice)}` });
       onPaid();
     } catch (err) {
-      setPayOutcome({ ok: false, message: String(err) });
+      setPayOutcome({ ok: false, message: paymentErrorMessage(err) });
     } finally {
       signer.onSignatureConfirmed = undefined;
       setSignaturesConfirmed(null);
@@ -329,7 +340,10 @@ export function SendScreen({
     }
   };
 
-  const retry = () => setPayOutcome(null);
+  const retry = () => {
+    setPayOutcome(null);
+    setAttempt((n) => n + 1);
+  };
 
   const finish = () => {
     setPayOutcome(null);
@@ -341,6 +355,14 @@ export function SendScreen({
   // easy to miss as "still loading" versus "actually stuck" without a
   // more deliberate status screen (same reasoning as SyncingScreen's
   // wallet-load indicator).
+  if (paying && paymentPrompt) {
+    return (
+      <SendingScreen label="Confirm on your device">
+        <PaymentPromptCard prompt={paymentPrompt} />
+      </SendingScreen>
+    );
+  }
+
   if (paying) {
     const label = signaturesConfirmed
       ? `Sending payment...\nSignatures confirmed: ${signaturesConfirmed}`
