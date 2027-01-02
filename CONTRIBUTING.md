@@ -43,7 +43,8 @@ tests pass.
 
 Settings and About offer a firmware update when the device is older than the
 firmware's latest GitHub release. The app asks GitHub when Settings opens, so a
-firmware release needs no change here.
+firmware release needs no change here. A release with a newer `PROTOCOL_VERSION`
+than the app supports isn't offered, because the app would refuse the device.
 
 ## Releases
 
