@@ -1,10 +1,12 @@
 import { decode as decodeBolt11 } from "light-bolt11-decoder";
-import { PaymentDeclinedError, type BleHardwareSigner } from "./ble-hardware-signer";
+import { PaymentChangedError, PaymentDeclinedError, type BleHardwareSigner } from "./ble-hardware-signer";
 import type { HardwareSparkWallet } from "./hardware-spark-wallet";
 import { btcToSats } from "./price";
 
 const FEE_MARGIN_SATS = 10;
 const FALLBACK_MAX_FEE_SATS = 100;
+/** The SDK's error when the fee went above the limit since the payment started. */
+const FEE_ABOVE_LIMIT = "maxFeeSats does not cover fee estimate";
 /** With blind signing on the device answers at once, so a prompt shown sooner would only flash. */
 const PROMPT_DELAY_MS = 500;
 
@@ -85,21 +87,51 @@ export type PaymentPrompt = {
   paymentCode: string | null;
 };
 
+type Payment = Parameters<typeof buildPayParams>[0];
+
+/** The fee on screen can be minutes old, and a sat of difference can mean other coins. */
+async function currentFeeSats(wallet: HardwareSparkWallet, payment: Payment): Promise<bigint | null> {
+  const { invoice, invoiceAmountSats, amountSats, feeEstimateSats } = payment;
+  try {
+    const fee = await wallet.getLightningSendFeeEstimate({
+      encodedInvoice: invoice,
+      ...(invoiceAmountSats === null ? { amountSats: Number(amountSats) } : {}),
+    });
+    return BigInt(Math.ceil(fee));
+  } catch {
+    return feeEstimateSats;
+  }
+}
+
 /**
  * The device approves the whole payment up front or, if it can't, every Sign on its own, so this
  * must never use withoutSpendConfirmation. `onPrompt` gets null once the user has answered.
  */
-export async function payInvoice(
+export function payInvoice(
   wallet: HardwareSparkWallet,
   signer: BleHardwareSigner,
-  params: Parameters<typeof buildPayParams>[0],
+  payment: Payment,
   onPrompt: (prompt: PaymentPrompt | null) => void = () => {},
 ) {
-  const { invoice, invoiceAmountSats, amountSats, feeEstimateSats } = params;
-  const payParams = buildPayParams(params);
+  return wallet.withCoinsHeld(() => approveAndPay(wallet, signer, payment, onPrompt));
+}
+
+async function approveAndPay(
+  wallet: HardwareSparkWallet,
+  signer: BleHardwareSigner,
+  payment: Payment,
+  onPrompt: (prompt: PaymentPrompt | null) => void,
+) {
+  const { invoice, invoiceAmountSats, amountSats } = payment;
+  // The limit stays tied to the fee the user saw: with blind signing on, nothing else asks them.
+  const payParams = buildPayParams(payment);
   const maxFeeSats = BigInt(payParams.maxFeeSats);
+  const feeSats = await currentFeeSats(wallet, payment);
+  if (feeSats !== null && (feeSats > maxFeeSats || amountSats + feeSats > wallet.availableSats())) {
+    throw new PaymentChangedError();
+  }
   const maxSwapSats = wallet.maxSwapSats({
-    expectedSats: feeEstimateSats === null ? null : amountSats + feeEstimateSats,
+    expectedSats: feeSats === null ? null : amountSats + feeSats,
     mostSats: amountSats + maxFeeSats,
   });
 
@@ -120,11 +152,17 @@ export async function payInvoice(
     onPrompt(null);
   }
 
-  return signer.withSpendContext({ amountSats, destination: shortInvoice(invoice), approved }, () =>
-    wallet.payLightningInvoice(payParams),
-  );
+  try {
+    return await signer.withSpendContext({ amountSats, destination: shortInvoice(invoice), approved }, () =>
+      wallet.payLightningInvoice(payParams),
+    );
+  } catch (err) {
+    throw String(err).includes(FEE_ABOVE_LIMIT) ? new PaymentChangedError() : err;
+  }
 }
 
 export function paymentErrorMessage(err: unknown): string {
-  return err instanceof PaymentDeclinedError ? "It wasn't accepted on your device. Nothing was sent." : String(err);
+  if (err instanceof PaymentDeclinedError) return "It wasn't accepted on your device. Nothing was sent.";
+  if (err instanceof PaymentChangedError) return "The fee or your coins changed. Nothing was sent. Try again.";
+  return String(err);
 }

@@ -4,7 +4,7 @@ import { bech32 } from "@scure/base";
 vi.mock("react-native", () => ({ PermissionsAndroid: {}, Platform: { OS: "android" } }));
 vi.mock("react-native-ble-plx", () => ({ BleManager: class {} }));
 
-import { PaymentDeclinedError, type BleHardwareSigner } from "../src/ble-hardware-signer";
+import { PaymentChangedError, PaymentDeclinedError, type BleHardwareSigner } from "../src/ble-hardware-signer";
 import type { HardwareSparkWallet } from "../src/hardware-spark-wallet";
 import {
   buildPayParams,
@@ -153,6 +153,16 @@ describe("payInvoice", () => {
       withoutSpendConfirmation: vi.fn(),
     };
     const wallet = {
+      withCoinsHeld: vi.fn(async (run: () => Promise<unknown>) => {
+        events.push("hold");
+        try {
+          return await run();
+        } finally {
+          events.push("release");
+        }
+      }),
+      getLightningSendFeeEstimate: vi.fn(async (_request: unknown) => 3),
+      availableSats: vi.fn(() => 1_000_000n),
       maxSwapSats: vi.fn((_payment: unknown) => 262_144n),
       payLightningInvoice: vi.fn(async (_params: unknown) => {
         events.push("pay");
@@ -172,7 +182,7 @@ describe("payInvoice", () => {
     const { events, signer, wallet, pay } = setup();
     await pay();
 
-    expect(events).toEqual(["approve", "enter", "pay", "exit"]);
+    expect(events).toEqual(["hold", "approve", "enter", "pay", "exit", "release"]);
     expect(signer.approvePayment).toHaveBeenCalledWith({
       invoice: INVOICE_250K_SATS,
       amountSats: undefined,
@@ -205,18 +215,49 @@ describe("payInvoice", () => {
     });
   });
 
-  it("counts the fee when it works out the swap", async () => {
+  it("works out the swap from the fee at that moment, within the limit for the fee on screen", async () => {
     const { wallet, pay } = setup();
+    wallet.getLightningSendFeeEstimate.mockResolvedValue(4);
+    await pay();
+    expect(wallet.getLightningSendFeeEstimate).toHaveBeenLastCalledWith({ encodedInvoice: INVOICE_250K_SATS });
+    expect(wallet.maxSwapSats).toHaveBeenLastCalledWith({ expectedSats: 250_004n, mostSats: 250_013n });
+
+    await pay({ invoice: INVOICE_NO_AMOUNT, invoiceAmountSats: null, amountSats: 10n, feeEstimateSats: null });
+    expect(wallet.getLightningSendFeeEstimate).toHaveBeenLastCalledWith({ encodedInvoice: INVOICE_NO_AMOUNT, amountSats: 10 });
+    expect(wallet.maxSwapSats).toHaveBeenLastCalledWith({ expectedSats: 14n, mostSats: 110n });
+  });
+
+  it("uses the fee on screen, if there is one, when the current fee can't be read", async () => {
+    const { wallet, pay } = setup();
+    wallet.getLightningSendFeeEstimate.mockRejectedValue(new Error("offline"));
     await pay();
     expect(wallet.maxSwapSats).toHaveBeenLastCalledWith({ expectedSats: 250_003n, mostSats: 250_013n });
     await pay({ ...fixed, feeEstimateSats: null });
     expect(wallet.maxSwapSats).toHaveBeenLastCalledWith({ expectedSats: null, mostSats: 250_100n });
   });
 
+  it.each([
+    ["the fee went above the limit", 14, 1_000_000n],
+    ["the balance no longer covers the fee", 4, 250_003n],
+  ])("doesn't ask the user when %s", async (_name, feeSats, availableSats) => {
+    const { signer, wallet, pay } = setup();
+    wallet.getLightningSendFeeEstimate.mockResolvedValue(feeSats);
+    wallet.availableSats.mockReturnValue(availableSats);
+    await expect(pay()).rejects.toBeInstanceOf(PaymentChangedError);
+    expect(signer.approvePayment).not.toHaveBeenCalled();
+  });
+
+  it("says that the payment can be tried again when the fee rises during the prompt", async () => {
+    const { wallet, pay } = setup();
+    wallet.payLightningInvoice.mockRejectedValue(new Error("maxFeeSats does not cover fee estimate [field: maxFeeSats]"));
+    const error = await pay().catch((err) => err);
+    expect(paymentErrorMessage(error)).toBe("The fee or your coins changed. Nothing was sent. Try again.");
+  });
+
   it("pays with a prompt per signature when the device can't approve the whole payment", async () => {
     const { events, signer, pay } = setup({ approved: false });
     await pay();
-    expect(events).toEqual(["approve", "enter", "pay", "exit"]);
+    expect(events).toEqual(["hold", "approve", "enter", "pay", "exit", "release"]);
     expect(signer.withSpendContext.mock.calls[0]![0]).toMatchObject({ approved: false });
   });
 

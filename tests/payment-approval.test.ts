@@ -10,7 +10,7 @@ import {
 vi.mock("react-native", () => ({ PermissionsAndroid: {}, Platform: { OS: "android" } }));
 vi.mock("react-native-ble-plx", () => ({ BleManager: class {} }));
 
-import { BleHardwareSigner, PaymentDeclinedError, type IncomingTransfer } from "../src/ble-hardware-signer";
+import { BleHardwareSigner, PaymentChangedError, PaymentDeclinedError, type IncomingTransfer } from "../src/ble-hardware-signer";
 import { DeviceError } from "../src/device-error";
 import { HardwareSparkWallet } from "../src/hardware-spark-wallet";
 import { supportsPaymentApproval } from "../src/payment-approval";
@@ -172,6 +172,28 @@ describe("signing", () => {
     ).rejects.toThrow("not signed");
     expect(types()).toEqual(["SignTx"]);
     expect(signer.refusesBackgroundSwaps).toBe(false);
+  });
+});
+
+describe("a payment beyond its approved limits", () => {
+  const overLimit = new DeviceError("not signed: more than the approved amount");
+
+  it("is reported as changed, whatever the SDK makes of the device's error", async () => {
+    const signer = new BleHardwareSigner(fakeDevice({ SignTx: overLimit }).conn, true);
+    const pay = signer.withSpendContext({ ...payment, approved: true }, async () => {
+      await sign(signer, sdkHash().hash).catch((err) => {
+        throw new Error(`SDK: ${err.message} [clientEnv: js]`);
+      });
+    });
+    await expect(pay).rejects.toBeInstanceOf(PaymentChangedError);
+  });
+
+  it("doesn't affect the next payment", async () => {
+    const answers: Answers = { SignTx: overLimit };
+    const signer = new BleHardwareSigner(fakeDevice(answers).conn, true);
+    const pay = (fn: () => Promise<unknown>) => signer.withSpendContext({ ...payment, approved: true }, fn);
+    await expect(pay(() => sign(signer, sdkHash().hash))).rejects.toBeInstanceOf(PaymentChangedError);
+    await expect(pay(() => Promise.reject(new Error("no route")))).rejects.toThrow("no route");
   });
 });
 

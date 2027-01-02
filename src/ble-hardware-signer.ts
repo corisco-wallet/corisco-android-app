@@ -72,6 +72,17 @@ export class PaymentDeclinedError extends Error {
   }
 }
 
+/** The fee or the coins changed after the limits of a payment were worked out. Nothing was sent. */
+export class PaymentChangedError extends Error {
+  constructor() {
+    super("payment changed before it was signed");
+    this.name = "PaymentChangedError";
+  }
+}
+
+/** How the device refuses a signature beyond the limits the user approved. */
+const OVER_LIMIT = "more than the approved amount";
+
 export type IncomingTransfer = Parameters<TransferService["verifyPendingTransfer"]>[0];
 
 type SpendContext = {
@@ -103,7 +114,7 @@ export class BleHardwareSigner extends DefaultSparkSigner {
   // corresponds to the leaf the app claims it does, so a filter like that
   // is unsafe -- it would let a real spend go through with no on-device
   // confirmation at all.
-  private spendContext: SpendContext | null = null;
+  private spendContext: (SpendContext & { overLimit?: boolean }) | null = null;
 
   /** Set once the device refuses to hand coins to the provider while no payment is approved. */
   refusesBackgroundSwaps = false;
@@ -198,9 +209,13 @@ export class BleHardwareSigner extends DefaultSparkSigner {
   ): Promise<T> {
     const previous = this.spendContext;
     if (!previous) this.confirmedInSpend = 0;
-    this.spendContext = { amountSats, destination, approved };
+    const context: NonNullable<typeof this.spendContext> = { amountSats, destination, approved };
+    this.spendContext = context;
     try {
       return await fn();
+    } catch (err) {
+      // The SDK wraps the device's error, so what it was is only known here.
+      throw context.overLimit ? new PaymentChangedError() : err;
     } finally {
       this.spendContext = previous;
       if (!previous) this.onSignatureConfirmed?.(null);
@@ -265,6 +280,9 @@ export class BleHardwareSigner extends DefaultSparkSigner {
         return resp.signatureShare;
       } catch (err) {
         if (err instanceof DeviceError && isBackgroundSwap) this.refusesBackgroundSwaps = true;
+        if (err instanceof DeviceError && this.spendContext && err.message.includes(OVER_LIMIT)) {
+          this.spendContext.overLimit = true;
+        }
         throw err;
       }
     }
@@ -272,8 +290,9 @@ export class BleHardwareSigner extends DefaultSparkSigner {
     // Every Sign during an active spend context requires confirmation --
     // see `withSpendContext`'s doc comment for why this doesn't try to
     // filter which one is "the real spend" the way claiming's
-    // `withoutSpendConfirmation` safely can.
-    const requiresConfirmation = this.spendConfirmationSuppressedDepth === 0;
+    // `withoutSpendConfirmation` safely can. A claim that waits for the payment to end is still
+    // inside that wrapper, so the payment must not go by the depth alone.
+    const requiresConfirmation = this.spendContext !== null || this.spendConfirmationSuppressedDepth === 0;
 
     const resp = await this.conn.request({
       type: "Sign",
