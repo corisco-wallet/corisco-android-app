@@ -43,6 +43,6 @@ yarn-error.*
 # Claude Code local config (settings.json stays tracked)
 /.claude/rules/
 
-# Firmware vectors fetched for the contract tests
+# Firmware vectors downloaded by app v0.5.0 and older
 /.contract/
 .env

@@ -57,7 +57,7 @@ describe("confirmLogin", () => {
     expect(onPrompt).not.toHaveBeenCalled();
   });
 
-  it("is supported by the pinned firmware", () => {
+  it("is supported by the latest firmware", () => {
     expect(compareVersions(LATEST_FIRMWARE_VERSION, LOGIN_CONFIRMATION[1]!)).toBeGreaterThanOrEqual(0);
   });
 });

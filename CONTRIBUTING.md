@@ -19,29 +19,31 @@ The app talks to the device over a BLE protocol defined in
 hand-written mirrors of it; postcard encodes enum variants by declaration
 order, so a mismatch fails silently on the wire.
 
-The app pins the firmware release it targets in `package.json`:
+The app and the firmware are merged and released separately, and users update
+them at different times, so every app version has to work with every firmware
+version. The firmware only appends messages and never changes one. When the app
+uses a new message, it needs a fallback for devices that answer `Error`.
 
-```json
-"corisco": { "firmware": { "repo": "corisco-wallet/corisco-firmware", "tag": "v0.1.0", "protocol": 1 } }
-```
+`tests/firmware-vectors.json` is a copy of the firmware's
+`protocol/vectors.json`: the exact bytes for every `Request`/`Response`
+variant, generated from the real Rust types. The contract tests
+(`tests/contract.test.ts`) check `postcard.ts` and the UUIDs against it, and CI
+runs them on every PR.
 
-Every firmware release publishes `vectors.json`: the exact bytes for every
-`Request`/`Response` variant, generated from the real Rust types. The
-contract tests (`tests/contract.test.ts`) check `postcard.ts` and the UUIDs
-against the pinned release's vectors, and CI runs them on every PR.
+Update the copy when the app starts using a new message. It only has to be on
+the firmware's `main`, not in a release:
 
 ```bash
-npm run fetch-vectors   # needs `gh auth login` (the firmware repo is private)
+curl -fsSL -o tests/firmware-vectors.json https://raw.githubusercontent.com/corisco-wallet/corisco-firmware/main/protocol/vectors.json
 npm test
 ```
 
-To adopt a newer firmware: bump `tag` (and `protocol`, if the release changed
-it) in `package.json`, fetch, and fix `postcard.ts` until the tests pass.
-New protocol variants are **appended** in the firmware; append them in the
-same relative position in `postcard.ts`.
+Append new variants in the same relative position in `postcard.ts` until the
+tests pass.
 
-CI needs the repo secret `RELEASE_PLZ_TOKEN`: a fine-grained PAT with
-Contents: read on `corisco-wallet/corisco-firmware`.
+The About screen offers a firmware update when the device is older than
+`LATEST_FIRMWARE_VERSION` in `src/device-info.ts`. Raise it after a firmware
+release that users should install.
 
 ## Releases
 

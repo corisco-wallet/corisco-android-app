@@ -1,4 +1,3 @@
-import pkg from "../package.json";
 import { DeviceError } from "./device-error";
 import type { Request, Response } from "./postcard";
 
@@ -24,8 +23,9 @@ export const LEGACY_DEVICE_INFO: DeviceInfo = {
   source: "assumed",
 };
 
-export const LATEST_FIRMWARE_VERSION = pkg.corisco.firmware.tag.replace(/^v/, "");
-export const SUPPORTED_PROTOCOL_VERSION = pkg.corisco.firmware.protocol;
+/** Only used to offer an update: the app works with every firmware version. */
+export const LATEST_FIRMWARE_VERSION = "0.1.6";
+export const SUPPORTED_PROTOCOL_VERSION = 1;
 
 type Requester = { request(req: Request): Promise<Response> };
 

@@ -85,13 +85,13 @@ describe("supports", () => {
 });
 
 describe("compatibility with this app", () => {
-  it("accepts protocols up to the pinned one", () => {
+  it("accepts protocols up to the supported one", () => {
     expect(isProtocolSupported(LEGACY_DEVICE_INFO)).toBe(true);
     expect(isProtocolSupported(reported({ protocolVersion: SUPPORTED_PROTOCOL_VERSION }))).toBe(true);
     expect(isProtocolSupported(reported({ protocolVersion: SUPPORTED_PROTOCOL_VERSION + 1 }))).toBe(false);
   });
 
-  it("offers an update only when the device is behind the pinned firmware", () => {
+  it("offers an update only when the device is behind the latest firmware", () => {
     expect(isUpdateAvailable(LEGACY_DEVICE_INFO)).toBe(true);
     expect(isUpdateAvailable(reported())).toBe(false);
     expect(isUpdateAvailable(reported({ firmwareVersion: "999.0.0" }))).toBe(false);
